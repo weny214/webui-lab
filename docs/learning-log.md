@@ -35,7 +35,7 @@
 
 ## 3. 主要修改與教學閱讀順序
 
-先執行 `git diff -- script.js index.html package.json`，查看實際差異。
+先執行 `git diff -- script.js index.html`，查看實際差異。
 新增測試與本文件若尚未追蹤，請另外開啟檔案；一般 git diff 不會顯示未追蹤檔案。
 
 ### 本機儲存：候選狀態 → 持久化 → 更新畫面
@@ -75,8 +75,8 @@
 從專案根目錄執行：
 
 ```bash
-npm test
-npm run check
+node tests/auth-courses-unit.cjs && node --test tests/local-features-unit.cjs
+node --check script.js && node --check js/navigation.js && node --check js/auth.js && node --check js/course-service.js && node --check js/supabase-client.js
 ```
 
 2026-10-27 實際結果：
@@ -89,7 +89,7 @@ npm run check
 
 ### 可選的 Chromium 互動檢查
 
-這一項需要 Playwright 與瀏覽器；npm test 不需要這些額外工具。
+這一項需要 Playwright 與瀏覽器；上方單元測試不需要這些額外工具。
 本次雲端環境已提供 Playwright 1.62.1 及 Chromium。其他環境若未提供，可先安裝測試工具：
 
 ```bash
@@ -107,7 +107,7 @@ python -m http.server 7777
 ```
 
 ```bash
-npm run test:browser:local
+node tests/local-features-browser.cjs && node tests/navigation-browser.cjs
 ```
 
 首批三組互動檢查通過；目前此命令另執行 navigation-browser.cjs 的導覽檢查：

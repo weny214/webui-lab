@@ -56,9 +56,7 @@ js/supabase-client.js 包含公開 Project URL 與 publishable key。資料庫�
 python -m http.server 7777
 ```
 
-開啟 http://localhost:7777/ 。需要網路載入 Supabase SDK、Tailwind、圖示及連接雲端資料。
-
-現有 server.py 也可用 FastAPI 提供靜態檔案；它不是登入或課程 API。這一版由瀏覽器直接連 Supabase。
+開啟 http://localhost:7777/ 。需要網路載入 Supabase SDK、Tailwind、圖示及連接雲端資料。這一版由瀏覽器直接連 Supabase，沒有本機 API 伺服器。
 
 ## 3. GitHub Pages
 
@@ -102,8 +100,8 @@ python -m http.server 7777
 ## 5. 自動測試與目前證據
 
 ```bash
-npm test
-npm run check
+node tests/auth-courses-unit.cjs && node --test tests/local-features-unit.cjs
+node --check script.js && node --check js/navigation.js && node --check js/auth.js && node --check js/course-service.js && node --check js/supabase-client.js
 ```
 
 以上命令只需 Node.js，不需安裝套件。2026-10-28 實際結果：
@@ -111,7 +109,7 @@ npm run check
 - tests/auth-courses-unit.cjs：原有 15 個斷言通過，使用 DOM／課程 service 替身驗證課程操作與帳號切換。
 - tests/local-features-unit.cjs：13 個案例通過，涵蓋本機寫入失敗與重試、日檢視、重複選項、可控制時鐘與專注統計。
 - 五個應用程式 JavaScript 檔案語法檢查通過。
-- 可選的 `npm run test:browser:local`：原有三組互動檢查及新增導覽檢查通過；導覽使用真實本機 CSS，在 320／375／768／1440px 驗證。Supabase 使用測試替身，外部 CDN 阻擋；不代表完整應用程式 RWD 或真實雲端整合通過。
+- 可選瀏覽器檢查：`node tests/local-features-browser.cjs && node tests/navigation-browser.cjs`；原有三組互動檢查及新增導覽檢查通過；導覽使用真實本機 CSS，在 320／375／768／1440px 驗證。Supabase 使用測試替身，外部 CDN 阻擋；不代表完整應用程式 RWD 或真實雲端整合通過。
 
 先前環境檢查的 Auth settings 回應 HTTP 200；匿名讀取 courses 回應 401／42501（無 SELECT 權限）。更早交付時的 PGRST205／404 為歷史結果，不代表目前資料表狀態。
 使用者已確認執行 SQL，但**真實 Email 註冊、跨電腦讀寫、A/B 帳號 RLS、完整 RWD 與公開部署仍待驗收**。Mock 測試不能取代這些結果。

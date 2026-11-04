@@ -73,19 +73,19 @@ Sidebar 的開啟狀態只存在記憶體，重新整理後回到該尺寸的預
 先啟動網站，再從專案根目錄執行：
 
 ```bash
-npm test
-npm run check
-npm run test:browser:local
+node tests/auth-courses-unit.cjs && node --test tests/local-features-unit.cjs
+node --check script.js && node --check js/navigation.js && node --check js/auth.js && node --check js/course-service.js && node --check js/supabase-client.js
+node tests/local-features-browser.cjs && node tests/navigation-browser.cjs
 ```
 
 單獨重跑本次導覽檢查：
 
 ```bash
-npm run test:browser:navigation
+node tests/navigation-browser.cjs
 ```
 
 預設網站位置為本機 7777；其他來源以 STUDYHUB_TEST_URL 指定。
-Playwright 與 Chromium 的安裝方式見 learning-log.md；npm test 本身仍只需要 Node.js。
+Playwright 與 Chromium 的安裝方式見 learning-log.md；單元測試本身仍只需要 Node.js。
 
 2026-10-28 實際驗證通過：
 
