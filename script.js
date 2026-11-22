@@ -1,6 +1,7 @@
 // Courses are cloud data. Other modules remain per-user local data.
 let courses = [];
 let todos = [];
+let cloudTodos = [];
 let calendarEvents = [];
 let focusMinutesTotal = 0;
 let localOwner = null;
@@ -168,14 +169,50 @@ function renderCourses() {
 }
 
 // Todos Logic
-function addTodo(e) {
+async function saveCloudTodo(values, form) {
+    const submitButton = form.querySelector('button[type="submit"]');
+    if (!currentUser || submitButton.disabled) return false;
+
+    const epoch = authEpoch;
+    submitButton.disabled = true;
+
+    try {
+        const savedTodo = await window.todoService.create(values);
+        if (epoch !== authEpoch) return false;
+
+        // 若登入查詢已經帶回這筆，就用新增回傳的資料更新它。
+        cloudTodos = [
+            ...cloudTodos.filter(todo => todo.id !== savedTodo.id),
+            savedTodo
+        ];
+        renderTodos();
+        return true;
+    } catch (error) {
+        if (epoch === authEpoch) {
+            console.error('新增雲端待辦失敗', error);
+            alert('新增待辦失敗，請確認網路後再試。');
+        }
+        return false;
+    } finally {
+        submitButton.disabled = false;
+    }
+}
+
+async function addTodo(e) {
     e.preventDefault();
+
+    const form = e.currentTarget;
     const text = document.getElementById('todo-text').value.trim();
     const date = document.getElementById('todo-date').value;
-    if (!text || !date) { alert('請填寫任務內容與日期。'); return; }
-    const nextTodos = [...todos, { id: Date.now(), text, date, completed: false }];
-    if (!saveData({todos: nextTodos})) return;
-    document.getElementById('todo-form').reset();
+
+    if (!text || !date) {
+        alert('請填寫任務內容與日期。');
+        return;
+    }
+
+    if (await saveCloudTodo({ text, date }, form)) {
+        form.reset();
+    }
 }
 
 function toggleTodo(id) {
@@ -189,19 +226,44 @@ function deleteTodo(id) {
 
 function renderTodos() {
     const container = document.getElementById('todo-list-container');
-    document.getElementById('todo-count').textContent = `共 ${todos.length} 項任務`;
-    container.innerHTML = todos.map(t => `
+    const total = todos.length + cloudTodos.length;
+    document.getElementById('todo-count').textContent = `共 ${total} 項任務`;
+
+    const localItems = todos.map(t => `
         <div class="flex items-center justify-between p-3.5 bg-[#FDFBF7] rounded-xl border border-[#E3D5C8] shadow-sm">
             <div class="flex items-center space-x-3">
-                <input type="checkbox" ${t.completed ? 'checked' : ''} onclick="toggleTodo(${t.id})" class="w-4 h-4 text-[#8D7B68] rounded focus:ring-[#8D7B68] cursor-pointer">
-                <span class="text-sm ${t.completed ? 'line-through text-stone-400' : 'text-[#4A3B32] font-medium'}">${escapeHtml(t.text)}</span>
+                <input type="checkbox" ${t.completed ? 'checked' : ''}
+                    onclick="toggleTodo(${t.id})"
+                    class="w-4 h-4 text-[#8D7B68] rounded focus:ring-[#8D7B68] cursor-pointer">
+                <span class="text-sm ${t.completed ? 'line-through text-stone-400' : 'text-[#4A3B32] font-medium'}">
+                    ${escapeHtml(t.text)}
+                </span>
             </div>
             <div class="flex items-center space-x-3">
-                <span class="text-xs text-stone-400"><i class="fa-regular fa-calendar mr-1"></i>${t.date}</span>
-                <button onclick="deleteTodo(${t.id})" class="text-stone-400 hover:text-red-500 transition text-sm"><i class="fa-solid fa-trash"></i></button>
+                <span class="text-xs text-stone-400">
+                    <i class="fa-regular fa-calendar mr-1"></i>${escapeHtml(t.date)}
+                </span>
+                <button type="button" onclick="deleteTodo(${t.id})"
+                    class="text-stone-400 hover:text-red-500 transition text-sm">
+                    <i class="fa-solid fa-trash"></i>
+                </button>
             </div>
         </div>
-    `).join('') || '<p class="text-stone-400 text-sm">目前沒有待辦任務。</p>';
+    `).join('');
+
+    const cloudItems = cloudTodos.map(todo => `
+        <div class="flex items-center justify-between p-3.5 bg-[#FDFBF7] rounded-xl border border-[#E3D5C8]">
+            <span class="text-sm ${todo.completed ? 'line-through text-stone-400' : 'text-[#4A3B32]'}">
+                ${escapeHtml(todo.text)}
+            </span>
+            <span class="text-xs text-stone-500">
+                雲端 · ${escapeHtml(todo.date)}
+            </span>
+        </div>
+    `).join('');
+
+    container.innerHTML = (localItems + cloudItems)
+        || '<p class="text-stone-400 text-sm">目前沒有待辦任務。</p>';
 }
 
 // ==========================================
@@ -511,7 +573,7 @@ function closeEventModal() {
     document.getElementById('event-form').reset();
 }
 
-function handleEventSubmit(e) {
+async function handleEventSubmit(e) {
     e.preventDefault();
 
     const title = document.getElementById('modal-event-title').value.trim();
@@ -533,13 +595,15 @@ function handleEventSubmit(e) {
 
     if (type === 'task') {
         // 作業只存在 todos，行事曆由同一份資料顯示。
-        if (!saveData({todos: [...todos, {
-            id: Date.now(),
-            text: title,
-            date,
-            time,
-            completed: false
-        }]})) return;
+        const saved = await saveCloudTodo(
+            { text: title, date, time },
+            e.currentTarget
+        );
+      if (!saved) return;
+
+        closeEventModal();
+        alert('雲端待辦已新增。');
+        return;
     } else {
         // 一般活動與既有課程行程維持原本的儲存方式。
         if (!saveData({calendarEvents: [...calendarEvents, {

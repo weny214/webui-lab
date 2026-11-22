@@ -17,6 +17,7 @@ async function applySession(session) {
   courseReady = false;
   courseLoading = false;
   courses = [];
+  cloudTodos = []; //讓登出或換帳號時清掉上一個帳號的雲端清單
   resetCourseForm();
   resetTimer();
   closeEventModal();
@@ -31,6 +32,16 @@ async function applySession(session) {
   window.studyNavigation?.setUser(user);
   document.getElementById('course-status').textContent = '';
   if (!user) return;
+  window.todoService.list()
+    .then(items => {
+        if (epoch !== authEpoch) return;
+        cloudTodos = items;
+        renderTodos();
+    })
+    .catch(error => {
+        if (epoch !== authEpoch) return;
+        console.error('讀取雲端待辦失敗', error);
+    });
   courseLoading = true;
   document.getElementById('course-status').textContent = '正在從雲端讀取課程…';
   try {
