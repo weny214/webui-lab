@@ -17,3 +17,10 @@ window.courseService = {
     return data;
   }
 };
+Object.assign(globalThis, {
+  resetCourseForm,
+  addCourse,
+  editCourse,
+  deleteCourse,
+  renderCourses,
+});

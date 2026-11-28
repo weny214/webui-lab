@@ -12,6 +12,7 @@ function setup() {
   let storageFails = false;
   let now = Date.parse('2026-10-27T00:00:00Z');
   let intervalId = 0;
+
   class Element {
     constructor() {
       this.value = '';
@@ -35,23 +36,28 @@ function setup() {
     addEventListener() {}
     focus() {}
   }
+
   const get = id => {
     if (!elements.has(id)) elements.set(id, new Element());
     return elements.get(id);
   };
+
   get('todo-form').onReset = () => {
     get('todo-text').value = '';
     get('todo-date').value = '';
   };
+
   get('event-form').onReset = () => {
     for (const field of ['title', 'date', 'time']) get('modal-event-' + field).value = '';
     get('modal-event-repeat').value = 'once';
   };
+
   const document = {
     getElementById: get,
     createElement: () => new Element(),
     querySelectorAll: () => []
   };
+
   const localStorage = {
     getItem: key => stored.get(key) ?? null,
     setItem(key, value) {
@@ -59,22 +65,57 @@ function setup() {
       stored.set(key, value);
     }
   };
+
   class ClockDate extends Date { static now() { return now; } }
-  const studyClient = {auth: {onAuthStateChange() {}}};
-  const source = fs.readFileSync(path.join(__dirname, '../script.js'), 'utf8') + '\n' +
-    fs.readFileSync(path.join(__dirname, '../js/auth.js'), 'utf8');
-  const api = new Function('document', 'window', 'localStorage', 'Date', 'setInterval',
-    'clearInterval', 'alert', 'studyClient', 'courseService', source + `
-      return {loadLocalFeatures, saveData, addTodo, toggleTodo, deleteTodo,
-        handleEventSubmit, openEventModalWithTime, renderDayTimeGridView,
-        toggleTimer, resetTimer, setTimerMode, saveFocusProgress, applySession,
-        setDate(value) {currentCalendarDate = new Date(value + 'T12:00:00');},
-        state() {return {todos, calendarEvents, focusMinutesTotal, pendingFocusMinutes, timeLeft, isRunning};}};
-    `)(document, {studyClient, scrollTo() {}}, localStorage, ClockDate,
-      fn => { const id = ++intervalId; intervals.set(id, fn); return id; },
-      id => intervals.delete(id), message => alerts.push(message), studyClient,
-      {list: async () => []});
+  const studyClient = { auth: { onAuthStateChange() {} } };
+
+  const root = path.join(__dirname, '..');
+  const source = [
+    fs.readFileSync(path.join(root, 'js/core-storage.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'js/courses-ui.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'js/todos-ui.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'js/calendar-ui.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'js/pomodoro-ui.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'script.js'), 'utf8'),
+    fs.readFileSync(path.join(root, 'js/auth.js'), 'utf8')
+  ].join('\n');
+
+  const api = new Function(
+    'document', 'window', 'localStorage', 'Date', 'setInterval',
+    'clearInterval', 'alert', 'studyClient', 'courseService',
+    source + `
+      return {
+        loadLocalFeatures,
+        saveData,
+        addTodo,
+        toggleTodo,
+        deleteTodo,
+        handleEventSubmit,
+        openEventModalWithTime,
+        renderDayTimeGridView,
+        toggleTimer,
+        resetTimer,
+        setTimerMode,
+        saveFocusProgress,
+        applySession,
+        setDate(value) { currentCalendarDate = new Date(value + 'T12:00:00'); },
+        state() { return { todos, calendarEvents, focusMinutesTotal, pendingFocusMinutes, timeLeft, isRunning }; }
+      };
+    `
+  )(
+    document,
+    { studyClient, scrollTo() {} },
+    localStorage,
+    ClockDate,
+    fn => { const id = ++intervalId; intervals.set(id, fn); return id; },
+    id => intervals.delete(id),
+    message => alerts.push(message),
+    studyClient,
+    { list: async () => [] }
+  );
+
   api.loadLocalFeatures('A');
+
   return {
     api, get, alerts, stored,
     failStorage(value) { storageFails = value; },
@@ -82,7 +123,7 @@ function setup() {
     submitTodo(text = '今天的作業', date = '2026-10-27') {
       get('todo-text').value = text;
       get('todo-date').value = date;
-      api.addTodo({preventDefault() {}});
+      api.addTodo({ preventDefault() {} });
     },
     prepareEvent(type = 'event', repeat = 'once') {
       api.openEventModalWithTime('2026-10-27', '10:00');
@@ -90,7 +131,7 @@ function setup() {
       get('modal-event-type').value = type;
       get('modal-event-repeat').value = repeat;
     },
-    submitEvent() { api.handleEventSubmit({preventDefault() {}}); },
+    submitEvent() { api.handleEventSubmit({ preventDefault() {} }); },
     renderDay(date) {
       api.setDate(date);
       const container = new Element();
@@ -166,8 +207,8 @@ for (const type of ['task', 'event', 'course']) {
 
 test('unsupported recurrence is rejected for every event type; legacy data stays intact', () => {
   const h = setup();
-  const legacy = {id: 1, title: '舊行程', date: '2026-10-27', time: '10:00', repeat: 'daily'};
-  h.api.saveData({calendarEvents: [legacy]});
+  const legacy = { id: 1, title: '舊行程', date: '2026-10-27', time: '10:00', repeat: 'daily' };
+  h.api.saveData({ calendarEvents: [legacy] });
   for (const type of ['task', 'event', 'course']) {
     for (const repeat of ['daily', 'weekly']) {
       h.prepareEvent(type, repeat);
@@ -182,10 +223,12 @@ test('unsupported recurrence is rejected for every event type; legacy data stays
 
 test('day view shows only that day’s todos with text nodes, time and completion state', () => {
   const h = setup();
-  h.api.saveData({todos: [
-    {id: 1, text: '<img src=x onerror=alert(1)>', date: '2026-10-27', time: '09:30', completed: true},
-    {id: 2, text: '明天的作業', date: '2026-10-28', completed: false}
-  ]});
+  h.api.saveData({
+    todos: [
+      { id: 1, text: '<img src=x onerror=alert(1)>', date: '2026-10-27', time: '09:30', completed: true },
+      { id: 2, text: '明天的作業', date: '2026-10-28', completed: false }
+    ]
+  });
   const section = h.renderDay('2026-10-27').children[0];
   assert.equal(section.children[0].textContent, '當日待辦');
   assert.equal(section.children.length, 2);
@@ -265,7 +308,7 @@ test('unsaved focus progress remains retryable without duplicate credit', () => 
 
 test('logout cancels the timer and does not carry pending minutes to another account', async () => {
   const h = setup();
-  await h.api.applySession({user: {id: 'A'}});
+  await h.api.applySession({ user: { id: 'A' } });
   h.failStorage(true);
   h.api.toggleTimer();
   h.advance(1500_000);
@@ -273,7 +316,7 @@ test('logout cancels the timer and does not carry pending minutes to another acc
   h.api.toggleTimer();
   await h.api.applySession(null);
   h.failStorage(false);
-  await h.api.applySession({user: {id: 'B'}});
+  await h.api.applySession({ user: { id: 'B' } });
   h.advance(1500_000);
   assert.equal(h.api.state().isRunning, false);
   assert.equal(h.api.state().focusMinutesTotal, 0);
