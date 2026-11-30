@@ -12,13 +12,13 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
         (fs.existsSync('/usr/bin/chromium') ? '/usr/bin/chromium' : undefined);
     const browser = await chromium.launch({executablePath, headless: true});
     const errors = [];
-    async function createPage(width, signedIn = true) {
+    async function createPage(width, signedIn = true, clockTime) {
         const page = await browser.newPage({viewport: {width, height: 900}});
         page.on('pageerror', error => errors.push(error.message));
         page.on('dialog', dialog => dialog.accept());
         // Auth is a deliberate fixture. All layout CSS comes from the actual app.
         await page.route('https://**/*', route => route.abort());
-        await page.route('**/supabase.js', route => route.fulfill({
+        await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
             contentType: 'application/javascript',
             body: `window.supabase = {createClient() {return {
                 auth: {
@@ -32,6 +32,7 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
                 from() {return {select() {return {async order() {return {data: [], error: null};}};}};}
             };}};`
         }));
+        if (clockTime) await page.clock.install({ time: clockTime });
         await page.goto(process.env.STUDYHUB_TEST_URL || 'http://127.0.0.1:7777/', {waitUntil: 'networkidle'});
         await page.locator(signedIn ? '#account-panel' : '#auth-panel').waitFor({state: 'visible'});
         if (!signedIn) await page.waitForFunction(() => typeof window.__fixtureAuthChange === 'function');
@@ -142,7 +143,7 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
             console.log(`PASS: ${width}px mobile drawer, keyboard loop, three close paths, view focus, long email, and logout.`);
         }
 
-        const page = await createPage(375);
+        const page = await createPage(375, true, new Date('2026-10-28T10:00:00Z'));
         await page.locator('#sidebar-toggle').click();
         await page.setViewportSize({width: 768, height: 900});
         await page.waitForFunction(() => !document.body.classList.contains('sidebar-modal-open'));
@@ -164,13 +165,15 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
         await page.locator('#auth-form button[value=login]').click();
         await page.locator('#account-panel').waitFor({state: 'visible'});
         assert.equal(await page.locator('#sidebar').isVisible(), false);
-        await page.clock.install({time: new Date('2026-10-28T10:00:00Z')});
-        await page.evaluate(() => {setTimerMode('focus'); toggleTimer();});
+        await page.locator('#sidebar-toggle').click();
+        await page.locator('#nav-pomodoro').click();
+        await page.locator('#mode-focus').click();
+        await page.locator('#timer-toggle-btn').click();
         await page.locator('#sidebar-toggle').click();
         await page.locator('#nav-todos').click();
         await page.clock.fastForward(1000);
-        assert.deepEqual(await page.evaluate(() => [isRunning, timeLeft]), [true, 1499]);
-        await page.evaluate(() => resetTimer());
+        assert.equal(await page.locator('#timer-toggle-btn').textContent(), '暫停');
+        assert.match(await page.locator('#timer-display').textContent(), /^24:5[0-9]$/);
         await page.close();
         console.log('PASS: breakpoint transitions, session expiry with open drawer, login focus, and timer preservation.');
 

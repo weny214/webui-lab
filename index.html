@@ -123,7 +123,7 @@
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
                     <div class="flex justify-between items-center mb-4">
                         <h3 class="font-bold text-[#4A3B32]"><i class="fa-solid fa-bell mr-2 text-[#8D7B68]"></i>近期待辦預覽</h3>
-                        <button onclick="switchTab('todos')" class="text-xs text-[#8D7B68] font-semibold hover:underline">查看全部</button>
+                        <button data-open-tab="todos" class="text-xs text-[#8D7B68] font-semibold hover:underline">查看全部</button>
                     </div>
                     <div id="dash-todo-list" class="space-y-2"></div>
                 </div>
@@ -131,7 +131,7 @@
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
                     <div class="flex justify-between items-center mb-4">
                         <h3 class="font-bold text-[#4A3B32]"><i class="fa-solid fa-bookmark mr-2 text-[#8D7B68]"></i>我的課程清單</h3>
-                        <button onclick="switchTab('courses')" class="text-xs text-[#8D7B68] font-semibold hover:underline">管理課程</button>
+                        <button data-open-tab="courses" class="text-xs text-[#8D7B68] font-semibold hover:underline">管理課程</button>
                     </div>
                     <div id="dash-course-list" class="space-y-2"></div>
                 </div>
@@ -142,7 +142,7 @@
         <section id="tab-courses" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E3D5C8]">
                 <h2 class="text-xl font-bold text-[#4A3B32] mb-4"><i class="fa-solid fa-book-bookmark mr-2 text-[#8D7B68]"></i>新增課程</h2>
-                <form id="course-form" onsubmit="addCourse(event)" class="grid grid-cols-1 md:grid-cols-3 gap-4">
+                <form id="course-form" class="grid grid-cols-1 md:grid-cols-3 gap-4">
                     <input type="hidden" id="course-id"><label class="sr-only" for="course-name">課程名稱</label><input maxlength="100" type="text" id="course-name" placeholder="輸入課程名稱 (例如: 資料結構)" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7]">
                     <label class="sr-only" for="course-color">課程顏色</label><select id="course-color" class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7]">
                         <option value="#8D7B68">經典奶咖色</option>
@@ -167,7 +167,7 @@
         <section id="tab-todos" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E3D5C8]">
                 <h2 class="text-xl font-bold text-[#4A3B32] mb-4"><i class="fa-solid fa-list-check mr-2 text-[#8D7B68]"></i>新增學習任務</h2>
-                <form id="todo-form" onsubmit="addTodo(event)" class="grid grid-cols-1 md:grid-cols-4 gap-4">
+                <form id="todo-form" class="grid grid-cols-1 md:grid-cols-4 gap-4">
                     <input type="text" id="todo-text" placeholder="輸入任務內容 (例如: 完成作業5)" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7] md:col-span-2">
                     <input type="date" id="todo-date" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7]">
                     <button type="submit" class="bg-[#8D7B68] text-white font-bold py-3 px-4 rounded-lg hover:bg-[#726352] transition shadow-sm">新增任務</button>
@@ -192,17 +192,17 @@
                     <div class="flex items-center space-x-4">
                         <h2 id="calendar-title" class="text-xl font-bold text-[#4A3B32]">2026年 10月</h2>
                         <div class="space-x-1">
-                            <button onclick="navigateCalendar(-1)" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-left"></i></button>
-                            <button onclick="setTodayCalendar()" class="px-3 py-1.5 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm font-medium">今天</button>
-                            <button onclick="navigateCalendar(1)" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-right"></i></button>
+                            <button id="calendar-prev" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-left"></i></button>
+                            <button id="calendar-today" class="px-3 py-1.5 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm font-medium">今天</button>
+                            <button id="calendar-next" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-right"></i></button>
                         </div>
                     </div>
 
                     <div class="flex bg-[#F5EBE6] p-1 rounded-xl">
-                        <button onclick="setCalendarView('year')" id="view-btn-year" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">年</button>
-                        <button onclick="setCalendarView('month')" id="view-btn-month" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-[#8D7B68] text-white">月</button>
-                        <button onclick="setCalendarView('week')" id="view-btn-week" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">週</button>
-                        <button onclick="setCalendarView('day')" id="view-btn-day" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">日</button>
+                        <button id="view-btn-year" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">年</button>
+                        <button id="view-btn-month" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-[#8D7B68] text-white">月</button>
+                        <button id="view-btn-week" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">週</button>
+                        <button id="view-btn-day" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">日</button>
                     </div>
                 </div>
 
@@ -216,8 +216,8 @@
         <section id="tab-pomodoro" class="hidden space-y-6">
             <div class="bg-white p-8 rounded-2xl shadow-sm border border-[#E3D5C8] max-w-md mx-auto text-center space-y-6">
                 <div class="flex justify-center space-x-2">
-                    <button onclick="setTimerMode('focus')" id="mode-focus" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#8D7B68] text-white transition">專注 (25m)</button>
-                    <button onclick="setTimerMode('break')" id="mode-break" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32] transition">休息 (5m)</button>
+                    <button id="mode-focus" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#8D7B68] text-white transition">專注 (25m)</button>
+                    <button id="mode-break" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32] transition">休息 (5m)</button>
                 </div>
 
                 <div class="text-6xl md:text-7xl font-mono font-extrabold text-[#4A3B32] tracking-wider my-6" id="timer-display">
@@ -225,12 +225,12 @@
                 </div>
 
                 <div class="flex justify-center space-x-4">
-                    <button onclick="toggleTimer()" id="timer-toggle-btn" class="bg-[#8D7B68] text-white font-bold py-3 px-8 rounded-xl hover:bg-[#726352] transition shadow-sm">開始專注</button>
-                    <button onclick="resetTimer()" class="bg-[#E3D5C8] text-[#4A3B32] font-medium py-3 px-6 rounded-xl hover:bg-[#d0c2b5] transition">重設</button>
+                    <button id="timer-toggle-btn" class="bg-[#8D7B68] text-white font-bold py-3 px-8 rounded-xl hover:bg-[#726352] transition shadow-sm">開始專注</button>
+                    <button id="timer-reset-btn" class="bg-[#E3D5C8] text-[#4A3B32] font-medium py-3 px-6 rounded-xl hover:bg-[#d0c2b5] transition">重設</button>
                 </div>
                 <p class="text-xs text-stone-500">完成一個番茄鐘將自動累積您的專注時間！</p>
                 <p id="timer-save-status" role="status" aria-live="polite" class="text-sm text-stone-600"></p>
-                <button id="timer-save-retry" type="button" onclick="saveFocusProgress()" hidden class="border rounded px-3 py-2">重新儲存</button>
+                <button id="timer-save-retry" type="button" hidden class="border rounded px-3 py-2">重新儲存</button>
             </div>
         </section>
 
@@ -241,10 +241,10 @@
         <div class="bg-[#FDFBF7] rounded-2xl p-6 w-full max-w-md border border-[#E3D5C8] shadow-xl space-y-4">
             <div class="flex justify-between items-center border-b border-[#E3D5C8] pb-3">
                 <h3 class="font-bold text-lg text-[#4A3B32]"><i class="fa-solid fa-calendar-plus mr-2 text-[#8D7B68]"></i>新增時間軸行程</h3>
-                <button onclick="closeEventModal()" class="text-stone-400 hover:text-stone-700"><i class="fa-solid fa-xmark text-lg"></i></button>
+                <button data-close-event class="text-stone-400 hover:text-stone-700"><i class="fa-solid fa-xmark text-lg"></i></button>
             </div>
             
-            <form id="event-form" onsubmit="handleEventSubmit(event)" class="space-y-4">
+            <form id="event-form" class="space-y-4">
                 <div>
                     <label class="block text-xs font-medium text-stone-600 mb-1">行程名稱</label>
                     <input type="text" id="modal-event-title" placeholder="例如: 演算法線上討論" required class="w-full border border-[#E3D5C8] p-2.5 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#8D7B68]">
@@ -282,7 +282,7 @@
                 </div>
 
                 <div class="flex justify-end space-x-3 pt-2">
-                    <button type="button" onclick="closeEventModal()" class="px-4 py-2 rounded-lg bg-stone-200 text-stone-700 text-sm font-medium hover:bg-stone-300 transition">取消</button>
+                    <button type="button" data-close-event class="px-4 py-2 rounded-lg bg-stone-200 text-stone-700 text-sm font-medium hover:bg-stone-300 transition">取消</button>
                     <button type="submit" class="px-4 py-2 rounded-lg bg-[#8D7B68] text-white text-sm font-bold hover:bg-[#726352] transition shadow-sm">儲存行程</button>
                 </div>
             </form>
@@ -299,10 +299,6 @@
 
     <!-- 引入外部 JavaScript 檔案 -->
     <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.57.4/dist/umd/supabase.js"></script>
-    <script src="js/supabase-client.js"></script>
-    <script src="js/course-service.js"></script>
-    <script src="script.js"></script>
-    <script src="js/navigation.js"></script>
-    <script src="js/auth.js"></script>
+    <script type="module" src="./app.js"></script>
 </body>
 </html>
