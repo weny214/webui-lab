@@ -7,10 +7,10 @@
 - 新增 Supabase Email／密碼註冊、登入、登出。
 - 課程雲端新增、編輯、軟刪除：名稱、顏色、教師、教室。
 - 以 PostgreSQL grants + RLS 隔離帳號資料。
-- 作業、行事曆、番茄鐘仍為既有本機功能，本批只按帳號隔離儲存，**尚未雲端同步**。
+- 新待辦寫入 Supabase，可選科目、計畫日、截止日和預估分鐘。一般行程與番茄鐘仍按帳號存於本機。
 - 重複排程、單次例外、課程排程連動、自訂番茄鐘與各科統計為下一階段。
 - LINE 僅為規劃。
-- 舊版 studyhub_* 測試資料不刪除、不自動上傳。新版本機模組使用 studyhub_local_<user-id>。
+- 舊本機待辦標示「本機」，仍可勾選及刪除，保留原儲存鍵 `studyhub_local_<user-id>`。匯入留待 1B。
 - 本機寫入成功後才更新清單與清空表單，失敗保留輸入與原資料。
 - 日檢視顯示當日待辦；每日／每週新增選項暫停使用，舊資料保留。
 - 番茄鐘依截止時間計算，暫停不扣時間；專注分鐘儲存失敗時可重試。未儲存分鐘在重新整理或登出後會遺失，執行中的倒數仍不跨重新整理保存。
@@ -23,17 +23,25 @@ Navbar／Sidebar 的行為、鍵盤操作與驗證範圍見 [導覽改善紀錄]
 
 - **Problem**：集中管理課程、學習待辦、行程與專注時間，減少分散紀錄。
 - **Target Users**：需要管理個人課程與學習任務的使用者。
-- **Core Features**：Email 帳號、雲端課程管理、本機待辦／行事曆／番茄鐘。
-- **Data**：課程屬於 Supabase；待辦、行程與專注分鐘按帳號存於此瀏覽器。
+- **Core Features**：Email 帳號、雲端課程和待辦、本機行程和番茄鐘。
+- **Data**：課程與新待辦位於 Supabase。舊待辦、一般行程與專注分鐘按帳號存於此瀏覽器。
 - **External API**：Supabase Auth 與 Data API，透過前端 SDK 使用。
-- **Security / Privacy**：課程由 grants／RLS 授權；本機按帳號分鍵不等於存取權限或加密。真實雙帳號隔離仍待驗證。
+- **Security / Privacy**：課程與雲端待辦由 grants／RLS 授權；本機按帳號分鍵不等於存取權限或加密。雙帳號隔離已在本機 Supabase 驗證。
 - **MVP**：先完成可靠的課程讀寫與本機流程及其驗收，再擴充重複排程、同步與統計；此為目前工程範圍，使用者可再確認產品優先順序。
 
 ## 1. Supabase 必要設定
 
-在 **SQL Editor → New query** 貼入 [001_courses.sql](supabase/migrations/001_courses.sql) 並執行一次。
+### 1A 資料庫部署判斷
 
-SQL 建立 courses、索引、授權與 RLS，不刪除既有表。如果 courses 已存在，先檢查現有結構，不要自行 DROP 或重跑不同版本。DDL 使用 transaction，失敗時回滾該交易。
+先在本機或獨立測試專案演練。正式部署前比對 migration 紀錄與實際 schema，可用 `select to_regclass('public.todos');` 確認 `public.todos` 是否存在。同時確認 `public.courses` 符合 [001_courses.sql](supabase/migrations/001_courses.sql)。比對待辦表時應包含欄位型別、可空性、預設值、constraints、索引、grants、RLS policies 和 triggers。
+
+| 正式資料庫狀態 | 處理方式 |
+| --- | --- |
+| 沒有 `public.todos` | 全新資料庫依序套用 [001_courses.sql](supabase/migrations/001_courses.sql)、[002_todos.sql](supabase/migrations/002_todos.sql)、[003_task_planning.sql](supabase/migrations/003_task_planning.sql)。已有符合 001 的課程表時，從 002 開始，再套用 003。若 migration 紀錄顯示 002 已套用但表不存在，先查明原因。 |
+| 已有 `public.todos` 且符合 002 | 保留既有表與資料，確認 migration 紀錄能對應既有 schema，只套用 003。若既有表是手動建立、紀錄中沒有 002，先依部署工具的流程對齊紀錄，再執行 003，避免工具重跑 002。 |
+| 已有 `public.todos` 但結構不同 | 暫停套用 002 和 003。先記錄 schema、權限與資料差異，備份並在隔離環境演練對應的向前 migration。依實際差異調整欄位、處理舊資料並驗證 RLS 後，再決定正式部署順序。若已確認符合完整 003，核對紀錄即可，避免重跑。 |
+
+002 要求 `due_date` 必填，且只允許更新 `completed` 和 `deleted_at`。003 將截止日改成選填，加入計畫日、計畫時間、預估分鐘和科目，並授權更新任務欄位。新增時帶入發起操作的帳號 ID，由 RLS 比對登入身分。既有截止日與截止時間原樣保留。複合外鍵驗證待辦與課程屬於同一帳號，trigger 要求新增或改選時使用有效課程。既有封存科目可保留關聯。每份 migration 都在交易內執行。正式前端發布前，先確認資料庫已完成所需 migration。
 
 專案設定：
 - Enable Data API 開啟。
@@ -72,13 +80,13 @@ python -m http.server 7777
 | `app.js` | 組裝服務、掛載功能、協調登入狀態與跨功能更新 |
 | `config/supabase.js` | 使用 CDN 提供的 SDK 建立 Supabase client |
 | `core/navigation.js` | 切頁、手機抽屜、帳號選單與鍵盤焦點 |
-| `core/state.js` | 保存目前帳號的待辦、行程與專注分鐘，寫入成功後才更新記憶體 |
-| `services/courses.js`、`services/local-storage.js` | 課程雲端 API 與瀏覽器儲存介面 |
+| `core/state.js` | 保存目前帳號的舊本機待辦、行程與專注分鐘，寫入成功後才更新記憶體 |
+| `services/courses.js`、`services/todos.js`、`services/local-storage.js` | 課程與待辦雲端 API，以及瀏覽器儲存介面 |
 | `features/auth.js`、`features/courses.js` | 帳號表單與 Auth 訂閱、課程表單與清單 |
 | `features/todos.js`、`features/calendar.js` | 共用作業建立流程、待辦清單與行事曆檢視 |
 | `features/dashboard.js`、`features/pomodoro.js` | 總覽摘要、倒數與專注分鐘重試 |
 | `utils/html.js` | 行事曆與總覽共用的模板文字跳脫 |
-| `supabase/migrations/001_courses.sql` | 資料結構、CHECK、grants、RLS |
+| `supabase/migrations/` | 課程與待辦資料結構、constraints、grants、RLS |
 
 入口與模組匯入都使用相對路徑和 `.js` 副檔名。新增有獨立畫面的功能時，可在 `features/` 加入功能模組，在 `index.html` 加入區塊與側欄按鈕，再由 `app.js` 傳入需要的資料與回呼。功能自己的表單及暫存狀態留在該模組。
 
@@ -88,7 +96,7 @@ python -m http.server 7777
 
 ### 從行事曆新增作業
 
-日檢視透過容器上的點擊監聽器取得時段並填入表單。表單送出「作業／任務」時，行事曆使用 `app.js` 傳入的待辦建立回呼。待辦模組組好一筆資料，經共用狀態和儲存服務寫入目前帳號的 `todos`。成功後更新待辦、總覽及開啟中的行事曆，再關閉表單。寫入失敗時保留表單和原有資料。
+日檢視的時段可帶入任務的計畫日和計畫時間。行事曆作業與待辦頁使用同一個新增流程，成功寫入 Supabase 後才更新三個畫面並清空表單或關閉視窗。失敗保留表單。計畫日與截止日分別顯示，同日合併，點選行事曆中的雲端待辦可開啟同一筆任務。首頁按截止日排序，最多顯示三筆未完成任務並標記逾期。
 
 ### 登入與權限
 
@@ -104,23 +112,44 @@ python -m http.server 7777
 
 ## 5. 自動測試與目前證據
 
-Node.js 22+ 可直接執行單元測試，無需安裝套件。
+### 可用 repo 內腳本重現
+
+在 repo 根目錄執行。單元測試只需 Node.js 22+，使用 DOM、時鐘、儲存與服務替身，涵蓋課程操作、登入切換、過期請求、本機儲存重試、行事曆及番茄鐘。
 
 ```bash
 node --test tests/auth-courses-unit.cjs tests/local-features-unit.cjs
 git diff --check
 ```
 
-測試載入實際 ES Modules 入口，以 DOM、時鐘、儲存與服務替身驗證課程操作、登入切換、過期請求、本機儲存重試、行事曆及番茄鐘。
+Node.js 24 可用以下指令列出個別測試。1A 基準為 20 個案例通過。
 
-有 Playwright 與 Chromium 時，可先啟動本機靜態伺服器，再執行以下瀏覽器檢查。預設網址是 `http://127.0.0.1:7777/`，也可用 `STUDYHUB_TEST_URL` 傳入含子路徑的網址。
+```bash
+node --test --test-isolation=none tests/auth-courses-unit.cjs tests/local-features-unit.cjs
+```
+
+選跑瀏覽器與資料庫測試時，可在新建的暫存目錄安裝同版本依賴。這兩個版本已用於 1A 驗收。
+
+```bash
+studyhub_test_dir="$(mktemp -d)"
+npm install --prefix "$studyhub_test_dir" playwright@1.65.2 @electric-sql/pglite@0.6.1
+export NODE_PATH="$studyhub_test_dir/node_modules"
+export PLAYWRIGHT_BROWSERS_PATH="$studyhub_test_dir/browsers"
+"$studyhub_test_dir/node_modules/.bin/playwright" install chromium
+```
+
+瀏覽器測試需要 Chromium 的系統函式庫。精簡 Linux 環境可先使用 Playwright 的 `install-deps chromium` 安裝。也可設定 `CHROMIUM_EXECUTABLE_PATH` 指向既有 Chromium。另開終端機並在 repo 根目錄啟動 `python3 -m http.server 7777 --bind 127.0.0.1`，再回到設定好上述環境變數的終端機執行以下指令。測試預設使用 `http://127.0.0.1:7777/`，也可用 `STUDYHUB_TEST_URL` 指定本機測試網址。
 
 ```bash
 node tests/local-features-browser.cjs
 node tests/navigation-browser.cjs
+node tests/task-planning-db.cjs
 ```
 
-瀏覽器測試使用 Supabase 替身與本機 CSS。真實 Email 驗證、跨裝置讀寫、雙帳號 RLS、完整 CDN 樣式與公開部署仍需在實際環境驗收。先前版本的測試結果收錄於 [改善與學習紀錄](docs/learning-log.md) 及 [導覽改善紀錄](docs/navigation.md)。
+兩支瀏覽器測試使用 Supabase 替身與本機 CSS。資料庫測試使用 PGlite 的獨立 PostgreSQL 記憶體資料庫，可單獨安裝 PGlite 後執行，涵蓋 002 → 003、舊資料保留、雙帳號 RLS 與科目關聯。
+
+### 1A 曾執行的本機 Supabase 驗收
+
+本機 Supabase 曾通過 001–003 安裝、同帳號跨兩個 Chromium 程序讀回、完成切換、軟刪除，以及雙帳號的 Data API 讀寫與課程關聯隔離。這次驗收的臨時腳本與工具位於 `/tmp/studyhub-planning-tools`，未隨 repo 提供。可在獨立 Supabase 環境依第 6 節重做驗收。正式環境的資料表結構、Email 驗證、完整 CDN 樣式及公開部署仍待驗證。先前版本的測試結果收錄於 [改善與學習紀錄](docs/learning-log.md) 及 [導覽改善紀錄](docs/navigation.md)。
 
 ## 6. 手動驗收（必要）
 
@@ -135,6 +164,13 @@ node tests/navigation-browser.cjs
 - B 以 A 的 user_id 新增資料應失敗；修改 user_id 或直接 DELETE 應被權限拒絕。
 - 慢網路下登出或切換帳號，不殘留舊課程、行事曆或本機待辦。
 - 手機／平板／桌面檢查登入表單、課程欄位與按鈕。
+
+### 雲端待辦
+
+1. 在獨立 Supabase 專案套用對應的 migration，使用兩個測試帳號。以 A 建立「資料結構」及「AVL Tree 作業」，設定不同的計畫日與截止日。將計畫日往後移一天，確認清單與行事曆反映新日期，首頁的截止日維持原值。
+2. 從行事曆時段各新增一筆有科目與無科目的任務。確認保留時間。完成、取消完成及刪除後，確認三個畫面及計數同步。改名再封存課程，確認舊待辦仍看得到科目、可編輯其他欄位，新表單的科目選單已移除它。
+3. 用另一個瀏覽器登入 A，確認可讀回雲端任務。以 B 回到待辦頁及科目選單，並以 B 的 Data API 憑證確認指定 A 的待辦 ID 無法讀寫，也無法在 B 的待辦中指定 A 的課程 ID。
+4. 模擬離線後重試讀取及儲存，確認寫入失敗時保留輸入。確認舊本機待辦仍可勾選及刪除，一般行程和番茄鐘仍存在原瀏覽器。
 
 ## 7. AI 協作紀錄
 

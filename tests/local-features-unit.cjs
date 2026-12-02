@@ -2,13 +2,30 @@ const assert = require('node:assert/strict');
 const test = require('node:test');
 const { mountApp } = require('./app-fixture.cjs');
 
-async function setup(initialData) {
+async function setup(initialData, options) {
   const { initializeApp } = await import('../app.js');
-  const h = mountApp(initializeApp, { initialData });
+  const cloud = [];
+  let failCloud = false;
+  const todoService = {
+    list: async () => [...cloud],
+    async create(values) {
+      if (failCloud) throw new Error('network failure');
+      const row = { ...values, id: String(cloud.length + 1), completed: false, cloud: true };
+      cloud.push(row);
+      return row;
+    },
+    async edit(id, values) {
+      const row = cloud.find(todo => todo.id === id);
+      Object.assign(row, values);
+      return { ...row };
+    }
+  };
+  const h = mountApp(initializeApp, { initialData, todoService, ...options });
   await h.session({ id: 'A' });
   const { get } = h;
   return {
-    ...h,
+    ...h, cloud,
+    failCloud(value) { failCloud = value; },
     submitTodo(text = '今天的作業', date = '2026-10-27') {
       get('todo-text').value = text;
       get('todo-date').value = date;
@@ -45,33 +62,31 @@ async function setup(initialData) {
   };
 }
 
-test('failed todo creation preserves input and committed state; retry creates one item', async () => {
+test('failed cloud creation preserves input; retry writes one row and leaves local storage untouched', async () => {
   const h = await setup();
-  h.failStorage(true);
-  h.submitTodo();
+  h.failCloud(true);
+  await h.submitTodo();
   assert.equal(h.get('todo-text').value, '今天的作業');
-  assert.equal(h.get('todo-form').resetCount, 0);
-  assert.equal(h.data().todos.length, 0);
-  assert.equal(h.stored.size, 0);
+  assert.equal(h.cloud.length, 0);
   assert.equal(h.get('todo-count').textContent, '共 0 項任務');
-  h.failStorage(false);
-  h.submitTodo();
-  assert.equal(h.data().todos.length, 1);
-  assert.equal(JSON.parse(h.stored.get('studyhub_local_A')).todos.length, 1);
+  h.failCloud(false);
+  await h.submitTodo();
+  assert.equal(h.cloud.length, 1);
+  assert.equal(h.stored.size, 0);
   assert.equal(h.get('todo-text').value, '');
 });
 
 test('whitespace-only todos are rejected without storage changes', async () => {
   const h = await setup();
-  h.submitTodo('   ');
-  assert.equal(h.data().todos.length, 0);
+  await h.submitTodo('   ');
+  assert.equal(h.cloud.length, 0);
   assert.equal(h.stored.size, 0);
-  assert.equal(h.get('todo-form').resetCount, 0);
+  assert.equal(h.get('todo-text').value, '   ');
 });
 
 test('failed completion and deletion retain the previously saved todo', async () => {
-  const h = await setup();
-  h.submitTodo();
+  const h = await setup({ todos: [{ id: 1, text: '舊待辦', completed: false }],
+    calendarEvents: [], focusMinutesTotal: 0 });
   const saved = h.stored.get('studyhub_local_A');
   const row = h.get('todo-list-container').children[0];
   h.failStorage(true);
@@ -93,24 +108,26 @@ for (const type of ['task', 'event', 'course']) {
   test(`failed ${type} submission keeps the modal open and retry saves exactly once`, async () => {
     const h = await setup();
     h.prepareEvent(type);
-    h.failStorage(true);
-    h.submitEvent();
+    const fail = type === 'task' ? h.failCloud : h.failStorage;
+    fail(true);
+    await h.submitEvent();
     assert.equal(h.get('event-modal').classList.contains('hidden'), false);
     assert.equal(h.get('modal-event-title').value, '保留這筆行程');
     assert.equal(h.data().todos.length + h.data().calendarEvents.length, 0);
     assert.equal(h.alerts.length, 1);
     assert.match(h.alerts[0], /儲存失敗/);
-    h.failStorage(false);
-    h.submitEvent();
-    const data = JSON.parse(h.stored.get('studyhub_local_A'));
-    assert.equal(data.todos.length, type === 'task' ? 1 : 0);
+    fail(false);
+    await h.submitEvent();
+    const data = h.data();
+    assert.equal(data.todos.length, 0);
+    assert.equal(h.cloud.length, type === 'task' ? 1 : 0);
     assert.equal(data.calendarEvents.length, type === 'task' ? 0 : 1);
     if (type === 'task') {
       assert.equal(h.get('todo-count').textContent, '共 1 項任務');
       assert.equal(h.get('stat-completed').textContent, '0 / 1');
-      assert.match(h.get('dash-todo-list').innerHTML, /保留這筆行程/);
+      assert.doesNotMatch(h.get('dash-todo-list').innerHTML, /保留這筆行程/);
       assert.equal(h.get('calendar-view-container').children[0].children[1].textContent,
-        '○ 10:00 保留這筆行程');
+        '○ 計畫 10:00 · 保留這筆行程');
     }
     assert.equal(h.get('event-modal').classList.contains('hidden'), true);
     assert.equal(h.get('modal-event-title').value, '');
@@ -142,7 +159,7 @@ test('day view shows only that day’s todos with text nodes, time and completio
   const section = h.renderDay('2026-10-27').children[0];
   assert.equal(section.children[0].textContent, '當日待辦');
   assert.equal(section.children.length, 2);
-  assert.equal(section.children[1].textContent, '✓ 09:30 <img src=x onerror=alert(1)>');
+  assert.equal(section.children[1].textContent, '✓ 09:30 <img src=x onerror=alert(1)> · 本機');
   assert.match(section.children[1].className, /line-through/);
   assert.equal(section.children[1].innerHTML, '');
   assert.equal(h.renderDay('2026-10-29').children[0].children[1].textContent, '當日沒有待辦事項。');
@@ -235,4 +252,105 @@ test('logout cancels the timer and does not carry pending minutes to another acc
   assert.equal(h.get('timer-save-retry').hidden, true);
   h.click('timer-save-retry');
   assert.equal(h.stored.has('studyhub_local_B'), false);
+});
+
+test('moving a plan keeps its deadline and links both dates to the same task', async () => {
+  const courses = [{ id: 'ds', name: '資料結構' }];
+  const h = await setup(undefined, { courseService: { list: async () => courses } });
+  const { get } = h;
+  get('todo-course').value = 'ds';
+  get('todo-plan').value = '2026-10-27';
+  await h.submitTodo('AVL Tree 作業', '2026-10-29');
+  assert.equal(h.cloud[0].courseId, 'ds');
+  assert.equal(get('stat-completed').textContent, '0 / 1');
+  assert.match(get('dash-todo-list').innerHTML, /截止 2026-10-29/);
+  await h.renderDay('2026-10-27').children[0].children[1].fire('click');
+  courses[0].name = '進階資料結構';
+  courses[0].deleted_at = '2026-10-27';
+  await h.click('course-reload');
+  assert.equal(get('todo-course').value, 'ds');
+  assert.ok(get('todo-course').children.some(option => option.textContent === '進階資料結構（已封存）'));
+  assert.ok(!get('modal-task-course').children.some(option => option.value === 'ds'));
+  get('todo-plan').value = '2026-10-28';
+  await h.submit('todo-form');
+  assert.equal(h.cloud[0].date, '2026-10-29');
+  assert.equal(h.cloud[0].courseId, 'ds');
+  assert.match(get('todo-list-container').children[0].children[1].children[0].textContent, /計畫 2026-10-28.*截止 2026-10-29/);
+  assert.match(h.renderDay('2026-10-27').children[0].children[1].textContent, /沒有待辦/);
+  assert.match(h.renderDay('2026-10-28').children[0].children[1].textContent, /計畫 · AVL Tree/);
+  assert.match(h.renderDay('2026-10-29').children[0].children[1].textContent, /截止 · AVL Tree/);
+});
+
+test('failed reads retry and an older list cannot overwrite an overlapping create', async () => {
+  const { initializeApp } = await import('../app.js');
+  let finishList;
+  let reads = 0;
+  const h = mountApp(initializeApp, { todoService: {
+    async list() {
+      if (++reads === 1) throw new Error('offline');
+      return new Promise(resolve => { finishList = resolve; });
+    },
+    async create(values) { return { ...values, id: 'new', cloud: true }; }
+  } });
+  await h.session({ id: 'A' });
+  assert.equal(h.get('todo-reload').hidden, false);
+  const pending = h.click('todo-reload');
+  h.get('todo-text').value = 'created while loading';
+  await h.submit('todo-form');
+  finishList([]);
+  await pending;
+  assert.equal(h.get('todo-count').textContent, '共 1 項任務');
+  assert.equal(h.get('todo-reload').hidden, true);
+});
+
+test('late reads and modal writes from account A cannot change account B forms or list', async () => {
+  let finishList, finishWrite;
+  let reads = 0;
+  const { initializeApp } = await import('../app.js');
+  const h = mountApp(initializeApp, { todoService: {
+    async list() {
+      if (++reads === 1) return new Promise(resolve => { finishList = resolve; });
+      return [];
+    },
+    async create(values) {
+      return new Promise(resolve => {
+        finishWrite = () => resolve({ ...values, id: 'a-write', cloud: true });
+      });
+    }
+  } });
+  const sessionA = h.session({ id: 'A' });
+  h.get('modal-event-type').value = 'task';
+  h.get('modal-event-repeat').value = 'once';
+  h.get('modal-event-title').value = 'A modal';
+  const write = h.submit('event-form');
+  await h.session({ id: 'B' });
+  h.get('todo-text').value = 'B task';
+  h.get('modal-event-title').value = 'B modal';
+  h.get('event-modal').classList.remove('hidden');
+  finishWrite();
+  finishList([{ id: 'a-read', text: 'A task', cloud: true }]);
+  await Promise.all([sessionA, write]);
+  assert.equal(h.get('todo-count').textContent, '共 0 項任務');
+  assert.equal(h.get('todo-text').value, 'B task');
+  assert.equal(h.get('modal-event-title').value, 'B modal');
+  assert.equal(h.get('event-modal').classList.contains('hidden'), false);
+});
+
+test('dashboard shows the earliest three unfinished deadlines and calendar merges matching dates', async () => {
+  const rows = [
+    { id: 'third', text: '第三筆', date: '2026-10-29' },
+    { id: 'complete', text: '已完成', date: '2026-10-24', completed: true },
+    { id: 'late', text: '逾期待辦', date: '2026-10-26' },
+    { id: 'same', text: '同日任務', date: '2026-10-27', plannedDate: '2026-10-27', time: '10:00' },
+    { id: 'fourth', text: '第四筆', date: '2026-10-30' },
+    { id: 'no-deadline', text: '無截止日' }
+  ].map(todo => ({ cloud: true, ...todo }));
+  const h = await setup(undefined, { todoService: { list: async () => rows } });
+  const preview = h.get('dash-todo-list').innerHTML;
+  assert.match(preview, /逾期待辦.*逾期.*同日任務.*第三筆/s);
+  assert.doesNotMatch(preview, /已完成|第四筆|無截止日/);
+  assert.equal(h.get('stat-completed').textContent, '1 / 6');
+  const day = h.renderDay('2026-10-27').children[0];
+  assert.equal(day.children.length, 2);
+  assert.equal(day.children[1].textContent, '○ 計畫 10:00／截止 · 同日任務');
 });

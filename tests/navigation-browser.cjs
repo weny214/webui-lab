@@ -29,7 +29,11 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
                     async signInWithPassword({email}) {return {data: {session: {user: {id: 'navigation-fixture', email}}}, error: null};},
                     async signOut() {return {error: null};}
                 },
-                from() {return {select() {return {async order() {return {data: [], error: null};}};}};}
+                from() {
+                  const query = { select: () => query, is: () => query, order: () => query,
+                    then: resolve => resolve({data: [], error: null}) };
+                  return query;
+                }
             };}};`
         }));
         if (clockTime) await page.clock.install({ time: clockTime });

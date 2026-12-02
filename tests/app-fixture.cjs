@@ -1,5 +1,5 @@
 // Lightweight DOM, Auth, storage, and clock doubles for the real application entry point.
-function mountApp(initializeApp, { courseService, initialData, pageUrl, auth } = {}) {
+function mountApp(initializeApp, { courseService, todoService, initialData, pageUrl, auth } = {}) {
   class Element {
     constructor() {
       this.value = '';
@@ -74,8 +74,8 @@ function mountApp(initializeApp, { courseService, initialData, pageUrl, auth } =
   };
 
   for (const [form, fields] of Object.entries({
-    'todo-form': ['todo-text', 'todo-date'],
-    'event-form': ['modal-event-title', 'modal-event-date', 'modal-event-time'],
+    'todo-form': ['todo-text', 'todo-date', 'todo-plan', 'todo-time', 'todo-course', 'todo-estimate'],
+    'event-form': ['modal-event-title', 'modal-event-date', 'modal-event-time', 'modal-task-due', 'modal-task-course', 'modal-task-estimate'],
     'course-form': ['course-id', 'course-name', 'course-color', 'course-teacher', 'course-classroom']
   })) {
     get(form).onReset = () => fields.forEach(field => { get(field).value = ''; });
@@ -116,6 +116,7 @@ function mountApp(initializeApp, { courseService, initialData, pageUrl, auth } =
       ...auth
     } },
     courseService: courseService || { list: async () => [] },
+    todoService: todoService || { list: async () => [] },
     storage,
     clock: {
       now: () => now,

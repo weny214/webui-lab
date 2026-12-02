@@ -23,19 +23,37 @@ try {
     await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
       contentType: 'application/javascript',
       body: `window.supabase = {createClient() {
-        const rows = [];
+        const tables = { courses: [], todos: [] };
         return {
         auth: {
           onAuthStateChange(cb) {setTimeout(() => cb('INITIAL_SESSION', {user: {id: 'browser-fixture', email: 'fixture@example.invalid'}}), 0);},
           async signOut() {return {};}
         },
-        from() {
-          function result(row) { return { select() { return { async single() { return { data: { ...row } }; } }; } }; }
-          return {
-            select() { return { async order() { return { data: rows.map(row => ({ ...row })) }; } }; },
-            insert(values) { const row = { id: String(rows.length + 1), ...values }; rows.push(row); return result(row); },
-            update(values) { return { eq(_field, id) { return result(Object.assign(rows.find(row => row.id === id), values)); } }; }
+        from(table) {
+          const rows = tables[table];
+          const filters = [];
+          let operation = 'select';
+          let values;
+          const query = {
+            select() { return query; },
+            order() { return query; },
+            eq(key, value) { filters.push(row => row[key] === value); return query; },
+            is(key, value) { filters.push(row => row[key] === value); return query; },
+            insert(input) { operation = 'insert'; values = input; return query; },
+            update(input) { operation = 'update'; values = input; return query; },
+            async single() {
+              if (table === 'todos' && window.__failTodoWrite) return { error: new Error('offline') };
+              if (operation === 'insert') {
+                const row = { id: String(rows.length + 1), deleted_at: null, completed: false, ...values };
+                rows.push(row);
+                return { data: { ...row } };
+              }
+              const row = rows.find(row => filters.every(filter => filter(row)));
+              return row ? { data: { ...Object.assign(row, values) } } : { error: new Error('missing row') };
+            },
+            then(resolve) { resolve({ data: rows.filter(row => filters.every(filter => filter(row))).map(row => ({ ...row })) }); }
           };
+          return query;
         }
       };}};`
     }));
@@ -71,21 +89,32 @@ try {
     await card.waitFor({ state: 'detached' });
     console.log('PASS: HTML validation and real course form create, edit and soft-delete with a mock service.');
 
+    await page.locator('#nav-courses').click();
+    await courseForm.locator('#course-name').fill('資料結構');
+    await courseForm.locator('#course-submit').click();
+    await card.getByRole('heading', { name: '資料結構' }).waitFor();
+
     await page.locator('#nav-todos').click();
-    await page.locator('#todo-text').fill('browser task');
-    await page.locator('#todo-date').fill('2026-10-27');
-    await page.evaluate(() => {window.__failLocalStorage = true;});
-    await page.getByRole('button', {name: '新增任務', exact: true}).click();
-    assert.equal(await page.locator('#todo-text').inputValue(), 'browser task');
+    await page.locator('#todo-text').fill('AVL Tree 作業');
+    await page.locator('#todo-course').selectOption({label: '資料結構'});
+    await page.locator('#todo-date').fill('2026-10-29');
+    await page.locator('#todo-plan').fill('2026-10-27');
+    await page.evaluate(() => {window.__failTodoWrite = true;});
+    await page.locator('#todo-submit').click();
+    await page.locator('#todo-status').getByText('雲端待辦儲存失敗，請重試。').waitFor();
+    assert.equal(await page.locator('#todo-text').inputValue(), 'AVL Tree 作業');
     assert.equal((await persisted()).todos.length, 0);
-    await page.evaluate(() => {window.__failLocalStorage = false;});
-    await page.getByRole('button', {name: '新增任務', exact: true}).click();
+    await page.evaluate(() => {window.__failTodoWrite = false;});
+    await page.locator('#todo-submit').click();
+    const todoList = page.locator('#todo-list-container');
+    await todoList.getByText('AVL Tree 作業', {exact: true}).waitFor();
     assert.equal(await page.locator('#todo-text').inputValue(), '');
-    assert.equal((await persisted()).todos.length, 1);
-    await page.evaluate(() => {window.__failLocalStorage = true;});
-    await page.locator('#todo-list-container input[type=checkbox]').click();
-    assert.equal(await page.locator('#todo-list-container input[type=checkbox]').isChecked(), false);
-    console.log('PASS: real todo form preserves failed input, resets after success, and reverts a failed checkbox toggle.');
+    assert.equal((await persisted()).todos.length, 0);
+    await todoList.getByRole('button', {name: '編輯'}).click();
+    await page.locator('#todo-plan').fill('2026-10-28');
+    await page.locator('#todo-submit').click();
+    await todoList.getByText(/資料結構.*計畫 2026-10-28.*截止 2026-10-29/).waitFor();
+    console.log('PASS: cloud todo failure preserves input, then create and edit preserve the deadline and course.');
 
     await page.locator('#nav-calendar').click();
     await page.locator('#calendar-today').click();
@@ -96,26 +125,34 @@ try {
     await page.locator('#view-btn-week').click();
     assert.match(await page.locator('#calendar-title').innerText(), / - /);
     await page.locator('#view-btn-day').click();
+    assert.doesNotMatch(await page.locator('#calendar-view-container').innerText(), /AVL Tree/);
+    await page.locator('#calendar-next').click();
+    await page.getByRole('button', {name: /計畫.*AVL Tree/}).waitFor();
+    await page.locator('#calendar-next').click();
+    await page.getByRole('button', {name: /截止.*AVL Tree/}).waitFor();
+    await page.locator('#calendar-today').click();
     const slot = page.locator('#calendar-view-container [data-time="10:00"]');
     await slot.click();
     assert.equal(await page.locator('#modal-event-date').inputValue(), '2026-10-27');
     assert.equal(await page.locator('#modal-event-time').inputValue(), '10:00');
     await page.locator('#modal-event-title').fill('<img src=x onerror=alert(1)>');
     await page.locator('#modal-event-type').selectOption('task');
+    await page.locator('#modal-task-course').selectOption({label: '資料結構'});
+    await page.evaluate(() => {window.__failTodoWrite = true;});
     await page.getByRole('button', {name: '儲存行程', exact: true}).click();
     assert.equal(await page.locator('#event-modal').isVisible(), true);
     assert.equal(await page.locator('#modal-event-title').inputValue(), '<img src=x onerror=alert(1)>');
-    await page.evaluate(() => {window.__failLocalStorage = false;});
+    await page.evaluate(() => {window.__failTodoWrite = false;});
     await page.getByRole('button', {name: '儲存行程', exact: true}).click();
+    await page.locator('#event-modal').waitFor({state: 'hidden'});
     assert.equal(await page.locator('#event-modal').isVisible(), false);
     assert.equal(await page.locator('#modal-event-title').inputValue(), '');
-    assert.match(await page.locator('#calendar-view-container').innerText(), /browser task/);
     assert.match(await page.locator('#calendar-view-container').innerText(), /<img src=x onerror=alert\(1\)>/);
     assert.equal(await page.locator('#calendar-view-container img').count(), 0);
     assert.equal(await page.locator('#modal-event-repeat option[value=daily]').isDisabled(), true);
     assert.equal(await page.locator('#modal-event-repeat option[value=weekly]').isDisabled(), true);
     const before = await persisted();
-    assert.equal(before.todos.length, 2);
+    assert.equal(before.todos.length, 0);
     assert.equal(before.calendarEvents.length, 0);
     await slot.click();
     await page.locator('#modal-event-title').fill('unsupported repeat');
@@ -126,15 +163,36 @@ try {
     assert.ok(dialogs.some(message => message.includes('重複排程尚未支援')));
     await page.locator('#event-form [data-close-event]').click();
 
+    await slot.click();
+    await page.locator('#modal-event-title').fill('無科目任務');
+    await page.locator('#modal-task-due').fill('2026-10-26');
+    await page.locator('#event-submit').click();
+    await page.locator('#event-modal').waitFor({state: 'hidden'});
+    await page.getByRole('button', {name: /計畫 10:00.*無科目任務/}).waitFor();
+
     await page.locator('#nav-dashboard').click();
-    assert.match(await page.locator('#dash-todo-list').innerText(), /browser task/);
-    assert.equal(await page.locator('#stat-completed').innerText(), '0 / 2');
+    assert.match(await page.locator('#dash-todo-list').innerText(), /無科目任務.*逾期/s);
+    assert.equal(await page.locator('#stat-completed').innerText(), '0 / 3');
     await page.locator('#nav-todos').click();
-    const checkboxes = page.locator('#todo-list-container input[type=checkbox]');
-    await checkboxes.first().check();
-    assert.equal((await persisted()).todos[0].completed, true);
-    await page.getByRole('button', {name: '刪除待辦'}).first().click();
-    assert.equal((await persisted()).todos.length, 1);
+    const checkbox = todoList.getByRole('checkbox', {name: '完成 無科目任務'});
+    await checkbox.click();
+    await todoList.locator('input:checked').waitFor();
+    assert.equal(await page.locator('#stat-completed').textContent(), '1 / 3');
+    assert.doesNotMatch(await page.locator('#dash-todo-list').textContent(), /無科目任務/);
+    await page.locator('#nav-calendar').click();
+    await page.getByRole('button', {name: /✓.*無科目任務/}).waitFor();
+    await page.locator('#nav-todos').click();
+    await checkbox.click();
+    await todoList.locator('input:checked').waitFor({state: 'detached'});
+    assert.equal(await page.locator('#stat-completed').textContent(), '0 / 3');
+    assert.match(await page.locator('#dash-todo-list').textContent(), /無科目任務/);
+    const unassignedRow = todoList.locator('div[id^="todo-"]').filter({hasText: '無科目任務'});
+    await unassignedRow.getByRole('button', {name: '刪除待辦'}).click();
+    await unassignedRow.waitFor({state: 'detached'});
+    assert.equal(await page.locator('#stat-completed').textContent(), '0 / 2');
+    assert.equal((await persisted()).todos.length, 0);
+    await page.locator('#nav-calendar').click();
+    assert.doesNotMatch(await page.locator('#calendar-view-container').innerText(), /無科目任務/);
     console.log('PASS: actual modal retry saves once, day view renders todos as text, and recurrence is disabled and guarded.');
 
     await page.locator('#nav-pomodoro').click();
@@ -155,7 +213,7 @@ try {
     assert.equal((await persisted()).focusMinutesTotal, 25);
     await page.locator('#account-toggle').click();
     await page.locator('#logout-button').click();
-    assert.equal(await page.locator('#auth-panel').isVisible(), true);
+    await page.locator('#auth-panel').waitFor({state: 'visible'});
     assert.equal(await page.locator('main').isVisible(), false);
     assert.deepEqual(errors, []);
     assert.equal(dialogs.some(message => message.includes('unsupported repeat')), false);
