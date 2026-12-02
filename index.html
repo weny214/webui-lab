@@ -66,7 +66,7 @@
 
     <section id="auth-panel" class="max-w-md mx-auto w-full p-6">
       <h2 class="text-xl font-bold mb-4">登入 Study Hub</h2>
-      <p class="mb-4 text-sm">課程資料儲存在雲端，登入後可跨電腦讀取。</p>
+      <p class="mb-4 text-sm">登入後可跨裝置讀取雲端課程與待辦。</p>
       <form id="auth-form" class="space-y-3">
         <label for="auth-email">Email</label>
         <input id="auth-email" type="email" autocomplete="email" required maxlength="254" class="border rounded p-3 w-full">
@@ -81,7 +81,7 @@
     <!-- Main Container -->
     <main id="main-content" data-auth-required hidden class="max-w-6xl mx-auto px-4 py-6 w-full flex-grow">
         <section class="feature-notice" aria-label="資料儲存與課程狀態">
-            <p>課程已接雲端；待辦、行事曆與專注時間仍只存在此瀏覽器，按帳號分開保存。</p>
+            <p>課程與新待辦儲存在雲端。舊本機待辦、一般行程與專注時間按帳號保存在此瀏覽器。</p>
             <p id="course-status" role="status" aria-live="polite"></p>
             <button id="course-reload" type="button" class="border rounded px-3 py-1">重新讀取雲端課程</button>
         </section>
@@ -122,7 +122,7 @@
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
                     <div class="flex justify-between items-center mb-4">
-                        <h3 class="font-bold text-[#4A3B32]"><i class="fa-solid fa-bell mr-2 text-[#8D7B68]"></i>近期待辦預覽</h3>
+                        <h3 class="font-bold text-[#4A3B32]"><i class="fa-solid fa-bell mr-2 text-[#8D7B68]"></i>有截止日的未完成任務</h3>
                         <button data-open-tab="todos" class="text-xs text-[#8D7B68] font-semibold hover:underline">查看全部</button>
                     </div>
                     <div id="dash-todo-list" class="space-y-2"></div>
@@ -166,12 +166,19 @@
         <!-- TAB 3: 待辦事項 (Todos) -->
         <section id="tab-todos" class="hidden space-y-6">
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E3D5C8]">
-                <h2 class="text-xl font-bold text-[#4A3B32] mb-4"><i class="fa-solid fa-list-check mr-2 text-[#8D7B68]"></i>新增學習任務</h2>
+                <h2 class="text-xl font-bold text-[#4A3B32] mb-4"><i class="fa-solid fa-list-check mr-2 text-[#8D7B68]"></i>學習任務</h2>
                 <form id="todo-form" class="grid grid-cols-1 md:grid-cols-4 gap-4">
-                    <input type="text" id="todo-text" placeholder="輸入任務內容 (例如: 完成作業5)" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7] md:col-span-2">
-                    <input type="date" id="todo-date" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7]">
-                    <button type="submit" class="bg-[#8D7B68] text-white font-bold py-3 px-4 rounded-lg hover:bg-[#726352] transition shadow-sm">新增任務</button>
+                    <input type="text" id="todo-text" aria-label="任務內容" maxlength="200" placeholder="輸入任務內容 (例如: 完成作業5)" required class="border border-[#E3D5C8] p-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#8D7B68] bg-[#FDFBF7] md:col-span-2">
+                    <label>科目 <select id="todo-course" class="border rounded p-2 w-full"></select></label>
+                    <label>截止日 <input type="date" id="todo-date" class="border rounded p-2 w-full"></label>
+                    <label>計畫日 <input type="date" id="todo-plan" class="border rounded p-2 w-full"></label>
+                    <label>計畫時間 <input type="time" id="todo-time" class="border rounded p-2 w-full"></label>
+                    <label>預估分鐘 <input type="number" id="todo-estimate" min="1" max="2147483647" class="border rounded p-2 w-full"></label>
+                    <button id="todo-submit" type="submit" class="bg-[#8D7B68] text-white rounded p-2">新增任務</button>
+                    <button id="todo-cancel" type="button" class="border rounded p-2" hidden>取消編輯</button>
                 </form>
+                <p id="todo-status" role="status"></p>
+                <button id="todo-reload" type="button" class="border rounded p-2" hidden>重新讀取雲端待辦</button>
             </div>
 
             <div class="bg-white p-6 rounded-2xl shadow-sm border border-[#E3D5C8]">
@@ -272,18 +279,23 @@
 
                 <div class="grid grid-cols-2 gap-3">
                     <div>
-                        <label class="block text-xs font-medium text-stone-600 mb-1">日期</label>
-                        <input type="date" id="modal-event-date" required class="w-full border border-[#E3D5C8] p-2.5 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#8D7B68]">
+                        <label class="block text-xs font-medium text-stone-600 mb-1">日期（任務的計畫日）</label>
+                        <input type="date" id="modal-event-date" class="w-full border border-[#E3D5C8] p-2.5 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#8D7B68]">
                     </div>
                     <div>
-                        <label class="block text-xs font-medium text-stone-600 mb-1">時間</label>
-                        <input type="time" id="modal-event-time" required class="w-full border border-[#E3D5C8] p-2.5 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#8D7B68]">
+                        <label class="block text-xs font-medium text-stone-600 mb-1">時間（任務的計畫時間）</label>
+                        <input type="time" id="modal-event-time" class="w-full border border-[#E3D5C8] p-2.5 rounded-lg bg-white text-sm focus:outline-none focus:ring-2 focus:ring-[#8D7B68]">
                     </div>
                 </div>
 
+                <fieldset id="modal-task-fields" class="grid grid-cols-2 gap-3">
+                    <label>科目 <select id="modal-task-course" class="border rounded p-2 w-full"></select></label>
+                    <label>截止日 <input type="date" id="modal-task-due" class="border rounded p-2 w-full"></label>
+                    <label>預估分鐘 <input type="number" id="modal-task-estimate" min="1" max="2147483647" class="border rounded p-2 w-full"></label>
+                </fieldset>
                 <div class="flex justify-end space-x-3 pt-2">
                     <button type="button" data-close-event class="px-4 py-2 rounded-lg bg-stone-200 text-stone-700 text-sm font-medium hover:bg-stone-300 transition">取消</button>
-                    <button type="submit" class="px-4 py-2 rounded-lg bg-[#8D7B68] text-white text-sm font-bold hover:bg-[#726352] transition shadow-sm">儲存行程</button>
+                    <button id="event-submit" type="submit" class="px-4 py-2 rounded-lg bg-[#8D7B68] text-white text-sm font-bold hover:bg-[#726352] transition shadow-sm">儲存行程</button>
                 </div>
             </form>
         </div>

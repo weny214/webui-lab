@@ -22,7 +22,10 @@ test('cloud course forms, logout, local isolation and stale course reads', async
     }
   };
 
-  const h = mountApp(initializeApp, { courseService });
+  const h = mountApp(initializeApp, {
+    courseService,
+    initialData: { todos: [{ id: 1, text: 'private A', date: '2026-10-28', completed: false }] }
+  });
   const { get, gated } = h;
 
   function check(condition, message) {
@@ -52,9 +55,6 @@ test('cloud course forms, logout, local isolation and stale course reads', async
   check(get('course-status').textContent.includes('失敗'), 'failed save status');
   fail = false;
 
-  get('todo-text').value = 'private A';
-  get('todo-date').value = '2026-10-28';
-  await h.submit('todo-form');
   get('calendar-view-container').textContent = 'private calendar';
   await h.session(null);
   check(gated.every(e => e.hidden), 'logout gate');

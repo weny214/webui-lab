@@ -1,18 +1,31 @@
 import { escapeHtml } from '../utils/html.js';
 
-export function renderDashboard(document, { todos, focusMinutesTotal }, courses) {
+export function renderDashboard(document, { todos, focusMinutesTotal }, courses, now) {
   const completedCount = todos.filter(t => t.completed).length;
   document.getElementById('stat-completed').textContent = `${completedCount} / ${todos.length}`;
   document.getElementById('stat-courses').textContent = courses.filter(c => !c.deleted_at).length;
   document.getElementById('stat-focus-time').textContent = `${focusMinutesTotal} 分鐘`;
 
   const dashTodoList = document.getElementById('dash-todo-list');
-  dashTodoList.innerHTML = todos.slice(0, 3).map(t => `
+  const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]
+    .map(value => String(value).padStart(2, '0')).join('-');
+  const upcoming = todos.filter(todo => !todo.completed && todo.date)
+    .sort((a, b) => a.date.localeCompare(b.date) || (a.dueTime || '').localeCompare(b.dueTime || ''))
+    .slice(0, 3);
+  const time = [now.getHours(), now.getMinutes()]
+    .map(value => String(value).padStart(2, '0')).join(':');
+  const overdue = todo => todo.date < today || (todo.date === today && todo.dueTime && todo.dueTime < time);
+  dashTodoList.innerHTML = upcoming.map(t => `
     <div class="flex items-center justify-between p-2.5 bg-[#FDFBF7] rounded-lg border border-[#E3D5C8]">
-      <span class="text-sm ${t.completed ? 'line-through text-stone-400' : 'text-[#4A3B32]'}">${escapeHtml(t.text)}</span>
-      <span class="text-xs text-stone-400">${escapeHtml(t.date)}</span>
+      ${t.cloud
+        ? `<button type="button" class="text-sm text-left underline" data-todo-id="${escapeHtml(t.id)}">${escapeHtml(t.text)}</button>`
+        : `<span class="text-sm">${escapeHtml(t.text)} · 本機</span>`}
+      <div class="text-xs text-stone-500 text-right">
+        <div class="${overdue(t) ? 'text-red-700' : ''}">截止 ${escapeHtml(t.date)}${t.dueTime ? ' ' + escapeHtml(t.dueTime) : ''}${overdue(t) ? ' · 逾期' : ''}</div>
+        ${t.plannedDate ? `<div>計畫 ${escapeHtml(t.plannedDate)}</div>` : ''}
+      </div>
     </div>
-  `).join('') || '<p class="text-xs text-stone-400">目前沒有待辦事項</p>';
+  `).join('') || '<p class="text-xs text-stone-400">目前沒有設有截止日的未完成任務</p>';
 
   const dashCourseList = document.getElementById('dash-course-list');
   dashCourseList.innerHTML = courses.filter(c => !c.deleted_at).slice(0, 3).map(c => `

@@ -1,8 +1,40 @@
 import { escapeHtml } from '../utils/html.js';
 
-export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo }) {
+export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, openTodo }) {
   let currentCalendarDate = new Date(clock.now());
   let currentView = 'month';
+  let modalVersion = 0;
+
+  function groupTodosByDate() {
+    const byDate = new Map();
+    for (const todo of readTodos()) {
+      for (const date of new Set([todo.date, todo.plannedDate])) {
+        if (!date) continue;
+        if (!byDate.has(date)) byDate.set(date, []);
+        byDate.get(date).push(todo);
+      }
+    }
+    return byDate;
+  }
+
+  function createTodoItem(todo, date, className, showState = false) {
+    const item = document.createElement(todo.cloud ? 'button' : 'span');
+    item.className = className;
+    const state = showState ? (todo.completed ? '✓ ' : '○ ') : '';
+    if (todo.cloud) {
+      const labels = [];
+      if (todo.plannedDate === date) labels.push(['計畫', todo.time].filter(Boolean).join(' '));
+      if (todo.date === date) labels.push(['截止', todo.dueTime].filter(Boolean).join(' '));
+      item.type = 'button';
+      item.className += ' block text-left underline';
+      item.textContent = state + labels.join('／') + ' · ' + todo.text;
+      item.addEventListener('click', () => openTodo(todo.id));
+    } else {
+      item.textContent = state + (todo.time ? todo.time + ' ' : '') + todo.text + ' · 本機';
+    }
+    return item;
+  }
+
 
   function setCalendarView(view) {
     currentView = view;
@@ -42,19 +74,20 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     if (!container || !titleEl) return;
     container.innerHTML = '';
 
+    const todosByDate = groupTodosByDate();
     if (currentView === 'year') {
-      renderYearView(titleEl, container);
+      renderYearView(titleEl, container, todosByDate);
     } else if (currentView === 'month') {
-      renderMonthView(titleEl, container);
+      renderMonthView(titleEl, container, todosByDate);
     } else if (currentView === 'week') {
-      renderWeekView(titleEl, container);
+      renderWeekView(titleEl, container, todosByDate);
     } else if (currentView === 'day') {
-      renderDayTimeGridView(titleEl, container);
+      renderDayTimeGridView(titleEl, container, todosByDate);
     }
   }
 
-  function renderYearView(titleEl, container) {
-    const { todos, calendarEvents } = readLocal();
+  function renderYearView(titleEl, container, todosByDate) {
+    const { calendarEvents } = readLocal();
     const year = currentCalendarDate.getFullYear();
     titleEl.textContent = `${year}年`;
 
@@ -88,12 +121,17 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       }
 
       for (let d = 1; d <= totalDays; d++) {
-        const dayCell = document.createElement('div');
+        const dayCell = document.createElement('button');
+        dayCell.type = 'button';
+        dayCell.addEventListener('click', () => {
+          currentCalendarDate = new Date(year, m, d);
+          setCalendarView('day');
+        });
         dayCell.className = 'p-1 rounded text-stone-700';
         dayCell.textContent = d;
 
         const dateStr = `${year}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        if (todos.some(t => t.date === dateStr) || calendarEvents.some(e => e.date === dateStr)) {
+        if (todosByDate.has(dateStr) || calendarEvents.some(e => e.date === dateStr)) {
           dayCell.className += ' bg-[#F5EBE6] font-bold text-[#8D7B68] border border-[#E3D5C8]';
         }
         miniGrid.appendChild(dayCell);
@@ -104,8 +142,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     container.appendChild(grid);
   }
 
-  function renderMonthView(titleEl, container) {
-    const { todos, calendarEvents } = readLocal();
+  function renderMonthView(titleEl, container, todosByDate) {
+    const { calendarEvents } = readLocal();
     const year = currentCalendarDate.getFullYear();
     const month = currentCalendarDate.getMonth();
     titleEl.textContent = `${year}年 ${month + 1}月`;
@@ -145,12 +183,10 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       const itemsContainer = document.createElement('div');
       itemsContainer.className = 'space-y-1 overflow-y-auto max-h-16 text-xs';
 
-      todos.filter(t => t.date === dateString).forEach(t => {
-        const badge = document.createElement('div');
-        badge.className = `p-1 rounded truncate text-[10px] ${t.completed ? 'bg-stone-200 text-stone-400 line-through' : 'bg-[#F5EBE6] text-[#4A3B32] font-medium border border-[#E3D5C8]'}`;
-        badge.textContent = `📝 ${t.text}`;
-        itemsContainer.appendChild(badge);
-      });
+      for (const todo of todosByDate.get(dateString) || []) {
+        itemsContainer.appendChild(createTodoItem(todo, dateString, todo.completed
+          ? 'p-1 rounded truncate line-through text-stone-500' : 'p-1 rounded truncate bg-[#F5EBE6]'));
+      }
 
       calendarEvents.filter(e => e.date === dateString).forEach(e => {
         const badge = document.createElement('div');
@@ -164,8 +200,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     }
   }
 
-  function renderWeekView(titleEl, container) {
-    const { todos, calendarEvents } = readLocal();
+  function renderWeekView(titleEl, container, todosByDate) {
+    const { calendarEvents } = readLocal();
     const curr = new Date(currentCalendarDate);
     const startOfWeek = new Date(curr.setDate(curr.getDate() - curr.getDay()));
     const endOfWeek = new Date(startOfWeek);
@@ -192,12 +228,10 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       const content = document.createElement('div');
       content.className = 'space-y-2 overflow-y-auto flex-grow text-xs';
 
-      todos.filter(t => t.date === dateStr).forEach(t => {
-        const b = document.createElement('div');
-        b.className = `p-1.5 rounded ${t.completed ? 'bg-stone-200 text-stone-400 line-through' : 'bg-[#F5EBE6] text-[#4A3B32] border border-[#E3D5C8]'}`;
-        b.textContent = `📝 ${t.text}`;
-        content.appendChild(b);
-      });
+      for (const todo of todosByDate.get(dateStr) || []) {
+        content.appendChild(createTodoItem(todo, dateStr, todo.completed
+          ? 'p-1.5 rounded line-through text-stone-500' : 'p-1.5 rounded bg-[#F5EBE6]'));
+      }
 
       calendarEvents.filter(e => e.date === dateStr).forEach(e => {
         const b = document.createElement('div');
@@ -212,8 +246,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     container.appendChild(grid);
   }
 
-  function renderDayTimeGridView(titleEl, container) {
-    const { todos, calendarEvents } = readLocal();
+  function renderDayTimeGridView(titleEl, container, todosByDate) {
+    const { calendarEvents } = readLocal();
     const year = currentCalendarDate.getFullYear();
     const month = currentCalendarDate.getMonth();
     const day = currentCalendarDate.getDate();
@@ -228,12 +262,10 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     todoHeading.textContent = '當日待辦';
     todoSection.appendChild(todoHeading);
 
-    const matchedTodos = todos.filter(t => t.date === dateStr);
+    const matchedTodos = todosByDate.get(dateStr) || [];
     for (const todo of matchedTodos) {
-      const item = document.createElement('p');
-      item.className = todo.completed ? 'text-sm line-through text-stone-400' : 'text-sm';
-      item.textContent = `${todo.completed ? '✓' : '○'} ${todo.time ? todo.time + ' ' : ''}${todo.text}`;
-      todoSection.appendChild(item);
+      todoSection.appendChild(createTodoItem(todo, dateStr,
+        todo.completed ? 'text-sm line-through text-stone-500' : 'text-sm', true));
     }
     if (!matchedTodos.length) {
       const empty = document.createElement('p');
@@ -279,18 +311,30 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     container.appendChild(timeGridWrapper);
   }
 
+  function updateEventFields() {
+    const task = document.getElementById('modal-event-type').value === 'task';
+    const taskFields = document.getElementById('modal-task-fields');
+    taskFields.hidden = !task;
+    taskFields.disabled = !task;
+    document.getElementById('modal-event-date').required = !task;
+    document.getElementById('modal-event-time').required = !task;
+  }
+
   function openEventModalWithTime(dateStr, timeStr) {
+    updateEventFields();
     document.getElementById('modal-event-date').value = dateStr;
     document.getElementById('modal-event-time').value = timeStr;
     document.getElementById('event-modal').classList.remove('hidden');
   }
 
   function closeEventModal() {
+    modalVersion++;
+    document.getElementById('event-submit').disabled = false;
     document.getElementById('event-modal').classList.add('hidden');
     document.getElementById('event-form').reset();
   }
 
-  function handleEventSubmit(e) {
+  async function handleEventSubmit(e) {
     e.preventDefault();
 
     const title = document.getElementById('modal-event-title').value.trim();
@@ -299,7 +343,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     const date = document.getElementById('modal-event-date').value;
     const time = document.getElementById('modal-event-time').value;
 
-    if (!title || !date || !time) {
+    if (!title || (type !== 'task' && (!date || !time))) {
       alert('請填寫行程名稱、日期與時間。');
       return;
     }
@@ -310,7 +354,22 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     }
 
     if (type === 'task') {
-      if (!createTodo({ text: title, date, time })) return;
+      const submit = document.getElementById('event-submit');
+      if (submit.disabled) return;
+      const version = modalVersion;
+      submit.disabled = true;
+      const saved = await createTodo({
+        text: title,
+        plannedDate: date,
+        time,
+        courseId: document.getElementById('modal-task-course').value,
+        date: document.getElementById('modal-task-due').value,
+        estimatedMinutes: document.getElementById('modal-task-estimate').value
+      });
+      if (version !== modalVersion) return;
+      submit.disabled = false;
+      if (saved) closeEventModal();
+      return;
     } else {
       const { calendarEvents } = readLocal();
       const event = { id: clock.now(), title, type, repeat, date, time };
@@ -337,6 +396,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     const slot = event.target.closest('[data-date][data-time]');
     if (slot && container.contains(slot)) openEventModalWithTime(slot.dataset.date, slot.dataset.time);
   });
+  document.getElementById('modal-event-type').addEventListener('change', updateEventFields);
   document.getElementById('event-form').addEventListener('submit', handleEventSubmit);
   for (const button of document.querySelectorAll('[data-close-event]')) {
     button.addEventListener('click', closeEventModal);
