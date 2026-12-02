@@ -1,5 +1,4 @@
-// UI state only. Supabase session ownership remains in auth.js.
-(() => {
+export function createNavigation({ document, window, onTabChange }) {
     const desktop = window.matchMedia('(min-width: 768px)');
     const sidebar = document.getElementById('sidebar');
     const toggle = document.getElementById('sidebar-toggle');
@@ -57,7 +56,6 @@
         }
     }
 
-    function openSidebar() { setSidebarOpen(true); }
     function closeSidebar(options) { setSidebarOpen(false, options); }
     function toggleSidebar() { setSidebarOpen(!sidebarOpen); }
 
@@ -142,8 +140,21 @@
     const updateHeaderHeight = () => {
         document.documentElement.style.setProperty('--header-height', header.getBoundingClientRect().height + 'px');
     };
-    new ResizeObserver(updateHeaderHeight).observe(header);
+    new window.ResizeObserver(updateHeaderHeight).observe(header);
     updateHeaderHeight();
-    window.studyNavigation = {openSidebar, closeSidebar, toggleSidebar, setActiveNavigation, afterNavigation, setUser};
+    function switchTab(tabId) {
+        const panel = document.getElementById('tab-' + tabId);
+        if (!panel) return;
+        for (const button of sidebar.querySelectorAll('[data-tab]')) {
+            document.getElementById('tab-' + button.dataset.tab).classList.add('hidden');
+        }
+        panel.classList.remove('hidden');
+        setActiveNavigation(tabId);
+        onTabChange(tabId);
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+        afterNavigation(tabId);
+    }
+
     setUser(null);
-})();
+    return { switchTab, setUser };
+}

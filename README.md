@@ -46,7 +46,7 @@ SQL 建立 courses、索引、授權與 RLS，不刪除既有表。如果 course
 
 **寄信限制**：Supabase 預設寄信服務只寄給專案團隊成員信箱，且有嚴格速率限制。先用團隊帳號信箱測試註冊；對外開放註冊前需要自訂 SMTP。不要為了寄驗證信而把一般使用者加入管理團隊。
 
-js/supabase-client.js 包含公開 Project URL 與 publishable key。資料庫密碼、secret／service_role key 不可放在前端或 repo。
+`config/supabase.js` 包含公開 Project URL 與 publishable key。資料庫密碼、secret／service_role key 不可放在前端或 repo。
 
 ## 2. 本機執行
 
@@ -68,22 +68,27 @@ python -m http.server 7777
 
 | 檔案 | 工作 |
 | --- | --- |
-| index.html | 登入、已登入畫面、表單 |
-| js/supabase-client.js | 初始化 SDK 與公開連線資訊 |
-| js/auth.js | 註冊／登入／登出、帳號切換與資料載入 |
-| js/navigation.js | Sidebar、帳號選單、選取狀態、手機焦點及響應式清理 |
-| js/course-service.js | 對 courses 發送讀寫請求 |
-| script.js | 課程表單與 DOM、既有本機模組 |
-| supabase/migrations/001_courses.sql | 資料結構、CHECK、grants、RLS |
+| `index.html`、`css/style.css` | 表單、五個功能頁面與樣式 |
+| `app.js` | 組裝服務、掛載功能、協調登入狀態與跨功能更新 |
+| `config/supabase.js` | 使用 CDN 提供的 SDK 建立 Supabase client |
+| `core/navigation.js` | 切頁、手機抽屜、帳號選單與鍵盤焦點 |
+| `core/state.js` | 保存目前帳號的待辦、行程與專注分鐘，寫入成功後才更新記憶體 |
+| `services/courses.js`、`services/local-storage.js` | 課程雲端 API 與瀏覽器儲存介面 |
+| `features/auth.js`、`features/courses.js` | 帳號表單與 Auth 訂閱、課程表單與清單 |
+| `features/todos.js`、`features/calendar.js` | 共用作業建立流程、待辦清單與行事曆檢視 |
+| `features/dashboard.js`、`features/pomodoro.js` | 總覽摘要、倒數與專注分鐘重試 |
+| `utils/html.js` | 行事曆與總覽共用的模板文字跳脫 |
+| `supabase/migrations/001_courses.sql` | 資料結構、CHECK、grants、RLS |
 
-### 新增課程：Event → Function → API → Database → DOM
+入口與模組匯入都使用相對路徑和 `.js` 副檔名。新增有獨立畫面的功能時，可在 `features/` 加入功能模組，在 `index.html` 加入區塊與側欄按鈕，再由 `app.js` 傳入需要的資料與回呼。功能自己的表單及暫存狀態留在該模組。
 
-1. Event：course-form submit；HTML onsubmit 呼叫 addCourse(event)。
-2. Function：阻止重新載入，trim 名稱，檢查登入及課程載入狀態。
-3. API：courseService.create 傳送登入 ID 與課程欄位。
-4. Database：grants 檢查操作權限；RLS 檢查 auth.uid() = user_id；CHECK 驗證欄位。
-5. 成功回應後才更新記憶體 courses、清空表單並 renderCourses。
-6. 失敗保留輸入並顯示錯誤。使用者文字用 textContent 或 escaping，不當成 HTML 執行。
+### 新增課程
+
+課程表單通過原生驗證後，`features/courses.js` 的 `submit` 監聽器呼叫課程服務。Supabase 的 grants、RLS 和 CHECK 共同檢查寫入。成功後才清空表單並更新課程與總覽。失敗時保留輸入。
+
+### 從行事曆新增作業
+
+日檢視透過容器上的點擊監聽器取得時段並填入表單。表單送出「作業／任務」時，行事曆使用 `app.js` 傳入的待辦建立回呼。待辦模組組好一筆資料，經共用狀態和儲存服務寫入目前帳號的 `todos`。成功後更新待辦、總覽及開啟中的行事曆，再關閉表單。寫入失敗時保留表單和原有資料。
 
 ### 登入與權限
 
@@ -99,20 +104,23 @@ python -m http.server 7777
 
 ## 5. 自動測試與目前證據
 
+Node.js 22+ 可直接執行單元測試，無需安裝套件。
+
 ```bash
-node tests/auth-courses-unit.cjs && node --test tests/local-features-unit.cjs
-node --check script.js && node --check js/navigation.js && node --check js/auth.js && node --check js/course-service.js && node --check js/supabase-client.js
+node --test tests/auth-courses-unit.cjs tests/local-features-unit.cjs
+git diff --check
 ```
 
-以上命令只需 Node.js，不需安裝套件。2026-10-28 實際結果：
+測試載入實際 ES Modules 入口，以 DOM、時鐘、儲存與服務替身驗證課程操作、登入切換、過期請求、本機儲存重試、行事曆及番茄鐘。
 
-- tests/auth-courses-unit.cjs：原有 15 個斷言通過，使用 DOM／課程 service 替身驗證課程操作與帳號切換。
-- tests/local-features-unit.cjs：13 個案例通過，涵蓋本機寫入失敗與重試、日檢視、重複選項、可控制時鐘與專注統計。
-- 五個應用程式 JavaScript 檔案語法檢查通過。
-- 可選瀏覽器檢查：`node tests/local-features-browser.cjs && node tests/navigation-browser.cjs`；原有三組互動檢查及新增導覽檢查通過；導覽使用真實本機 CSS，在 320／375／768／1440px 驗證。Supabase 使用測試替身，外部 CDN 阻擋；不代表完整應用程式 RWD 或真實雲端整合通過。
+有 Playwright 與 Chromium 時，可先啟動本機靜態伺服器，再執行以下瀏覽器檢查。預設網址是 `http://127.0.0.1:7777/`，也可用 `STUDYHUB_TEST_URL` 傳入含子路徑的網址。
 
-先前環境檢查的 Auth settings 回應 HTTP 200；匿名讀取 courses 回應 401／42501（無 SELECT 權限）。更早交付時的 PGRST205／404 為歷史結果，不代表目前資料表狀態。
-使用者已確認執行 SQL，但**真實 Email 註冊、跨電腦讀寫、A/B 帳號 RLS、完整 RWD 與公開部署仍待驗收**。Mock 測試不能取代這些結果。
+```bash
+node tests/local-features-browser.cjs
+node tests/navigation-browser.cjs
+```
+
+瀏覽器測試使用 Supabase 替身與本機 CSS。真實 Email 驗證、跨裝置讀寫、雙帳號 RLS、完整 CDN 樣式與公開部署仍需在實際環境驗收。先前版本的測試結果收錄於 [改善與學習紀錄](docs/learning-log.md) 及 [導覽改善紀錄](docs/navigation.md)。
 
 ## 6. 手動驗收（必要）
 
