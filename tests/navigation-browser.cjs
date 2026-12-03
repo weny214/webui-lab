@@ -30,7 +30,7 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
                     async signOut() {return {error: null};}
                 },
                 from() {
-                  const query = { select: () => query, is: () => query, order: () => query,
+                  const query = { select: () => query, eq: () => query, is: () => query, order: () => query, range: () => query,
                     then: resolve => resolve({data: [], error: null}) };
                   return query;
                 }

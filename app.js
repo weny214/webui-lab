@@ -37,7 +37,8 @@ export function initializeApp({
     }
   });
   const todos = createTodos({
-    document, alert, readLocal: local.read, saveData,
+    document, alert, confirm: window.confirm.bind(window), readLocal: local.read, saveData,
+    readLegacy: local.readLatestTodos, clearLegacy: local.clearTodos,
     service: todoService, readCourses: courses.read, onChange: renderStudyViews
   });
   const calendar = createCalendar({
