@@ -186,6 +186,16 @@
                     <h2 class="text-xl font-bold text-[#4A3B32]">任務清單</h2>
                     <span id="todo-count" class="text-xs text-stone-500 font-medium">共 0 項任務</span>
                 </div>
+                <button id="todo-import-open" type="button" class="mb-4 border rounded p-2">匯入舊待辦</button>
+                <div id="todo-import-panel" class="mb-4 space-y-3 rounded-lg border p-4" hidden>
+                    <h3 class="font-semibold">舊待辦預覽</h3>
+                    <p id="todo-import-summary" class="text-sm"></p>
+                    <ul id="todo-import-list" class="max-h-60 overflow-auto break-words space-y-1 text-sm"></ul>
+                    <p id="todo-import-status" role="status" class="text-sm"></p>
+                    <button id="todo-import-confirm" type="button" class="bg-[#8D7B68] text-white rounded p-2" hidden>確認匯入</button>
+                    <button id="todo-import-clear" type="button" class="border rounded p-2" hidden>清除已核對的本機待辦</button>
+                    <button id="todo-import-close" type="button" class="border rounded p-2">關閉預覽</button>
+                </div>
                 <div id="todo-list-container" class="space-y-3"></div>
             </div>
         </section>

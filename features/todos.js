@@ -1,10 +1,21 @@
-export function createTodos({ document, alert, readLocal, saveData, service, readCourses, onChange }) {
+import { getLegacyTodos } from '../services/legacy-todos.js';
+
+export function createTodos({ document, alert, confirm, readLocal, readLegacy, clearLegacy, saveData, service, readCourses, onChange }) {
   const get = id => document.getElementById(id);
   const form = get('todo-form');
   const container = get('todo-list-container');
   const status = get('todo-status');
   const reload = get('todo-reload');
+  const importPanel = get('todo-import-panel');
+  const importOpen = get('todo-import-open');
+  const importConfirm = get('todo-import-confirm');
+  const importClear = get('todo-import-clear');
+  const importClose = get('todo-import-close');
+  const importStatus = get('todo-import-status');
   let rows = new Map();
+  let verified = new Map();
+  let preview;
+
   let pendingRead;
   let readMessage = '';
   let writeMessage = '';
@@ -12,30 +23,42 @@ export function createTodos({ document, alert, readLocal, saveData, service, rea
   let busy = false;
   let editing;
 
-  const read = () => [...readLocal().todos, ...rows.values()];
+  function read() {
+    const { todos } = readLocal();
+    const hidden = new Set(getLegacyTodos(todos)
+      .filter(item => verified.has(item.sourceId)).map(item => item.todo));
+    const local = todos.filter(todo => typeof todo?.text === 'string'
+      && (!todo.date || typeof todo.date === 'string') && !hidden.has(todo));
+    return [...local, ...rows.values()];
+  }
 
   function showStatus() {
     status.textContent = [readMessage, writeMessage].filter(Boolean).join(' ');
     reload.hidden = !readMessage || Boolean(pendingRead);
   }
 
-  async function load() {
-    if (!session || pendingRead) return;
+  async function load(importItems) {
+    if (!session || (pendingRead && !importItems)) return;
+    const sourceIds = new Set(getLegacyTodos(readLocal().todos).map(item => item.sourceId));
+    for (const item of importItems || []) sourceIds.add(item.sourceId);
     const request = { changes: new Map() };
     pendingRead = request;
     readMessage = '正在讀取雲端待辦…';
     showStatus();
     try {
-      const loaded = await service.list();
+      const loaded = await service.list(session.userId, [...sourceIds]);
       if (pendingRead !== request) return;
-      rows = new Map(loaded.map(row => [row.id, row]));
+      verified = new Map(loaded.filter(row => row.legacySourceId).map(row => [row.legacySourceId, row]));
+      rows = new Map(loaded.filter(row => !row.deletedAt).map(row => [row.id, row]));
       // Replay successful writes that overlapped this read, including deletions.
       for (const [id, row] of request.changes) {
         if (row) rows.set(id, row);
         else rows.delete(id);
       }
       readMessage = '';
+      renderPreview();
       onChange();
+      return true;
     } catch {
       if (pendingRead === request) readMessage = '讀取雲端待辦失敗，請重試。';
     } finally {
@@ -50,6 +73,127 @@ export function createTodos({ document, alert, readLocal, saveData, service, rea
     busy = value;
     get('todo-submit').disabled = value;
     get('todo-cancel').disabled = value;
+    importOpen.disabled = value;
+    importConfirm.disabled = value;
+    importClear.disabled = value;
+    importClose.disabled = value;
+  }
+
+  function closePreview() {
+    preview = null;
+    importPanel.hidden = true;
+    importStatus.textContent = '';
+    get('todo-import-list').replaceChildren();
+  }
+
+  function canClear({ sourceId, todo }) {
+    const row = verified.get(sourceId);
+    const time = todo.time?.replace(/^([0-9]{2}:[0-9]{2}):00$/, '$1');
+    return row && row.text === todo.text && row.completed === todo.completed
+      && (row.date || '') === (todo.date || '') && (row.dueTime || '') === (time || '');
+  }
+
+  function renderPreview() {
+    if (!preview) return;
+    const pending = preview.items.filter(item => !verified.has(item.sourceId));
+    const checked = preview.items.length - pending.length;
+    get('todo-import-summary').textContent =
+      `待匯入 ${pending.length} 筆，已核對 ${checked} 筆，格式無法辨識或識別重複 ${preview.skipped} 筆。`;
+    const list = get('todo-import-list');
+    list.replaceChildren();
+    for (const entry of preview.items) {
+      const { sourceId, todo } = entry;
+      const item = document.createElement('li');
+      item.textContent = [
+        !verified.has(sourceId) ? '待匯入' : canClear(entry) ? '已核對' : '已匯入，保留有差異的本機資料',
+        todo.text,
+        todo.date && ['截止', todo.date, todo.time].filter(Boolean).join(' '),
+        !todo.date && todo.time,
+        todo.completed ? '已完成' : '未完成'
+      ].filter(Boolean).join(' · ');
+      list.append(item);
+    }
+    importConfirm.hidden = pending.length === 0;
+    importClear.hidden = !preview.items.some(canClear);
+  }
+
+  function readPreview() {
+    const todos = readLegacy();
+    const items = getLegacyTodos(todos);
+    preview = { items, skipped: todos.length - items.length };
+    renderPreview();
+  }
+
+  function openPreview() {
+    if (!session || busy) return;
+    closePreview();
+    importPanel.hidden = false;
+    try {
+      readPreview();
+    } catch {
+      get('todo-import-summary').textContent = '';
+      importConfirm.hidden = true;
+      importClear.hidden = true;
+      importStatus.textContent = '無法讀取舊待辦，請檢查本機資料後重試。';
+    }
+  }
+
+  async function importPreview() {
+    if (!session || busy || !preview) return;
+    const owner = session;
+    const { items } = preview;
+    const pending = items.filter(item => !verified.has(item.sourceId));
+    if (!pending.length) return;
+    setBusy(true);
+    importStatus.textContent = '正在匯入並核對雲端待辦…';
+    try {
+      for (const item of pending) {
+        if (session !== owner) return;
+        try {
+          await service.importLegacy(item, owner.userId);
+        } catch {
+          // The request may have committed before the response failed.
+          // Read the cloud rows before deciding which items need retrying.
+        }
+      }
+      if (session !== owner) return;
+      const checked = await load(items);
+      if (session !== owner) return;
+      if (!checked) {
+        importStatus.textContent = '無法核對雲端結果，請重試匯入。';
+        return;
+      }
+      const count = pending.filter(item => verified.has(item.sourceId)).length;
+      importStatus.textContent = `已核對 ${count}/${pending.length} 筆。` +
+        (count < pending.length ? '其餘待辦可重試匯入。' : '本機資料已保留。');
+    } finally {
+      if (session === owner) setBusy(false);
+    }
+  }
+
+  async function clearPreview() {
+    if (!session || busy || !preview) return;
+    const owner = session;
+    const items = preview.items.filter(canClear);
+    if (!items.length || !confirm(`要清除這個瀏覽器中已核對的 ${items.length} 筆舊待辦嗎？`)) return;
+    setBusy(true);
+    try {
+      const checked = await load(items);
+      if (session !== owner) return;
+      if (!checked) {
+        importStatus.textContent = '無法核對雲端結果，本機待辦仍保留。';
+        return;
+      }
+      const snapshots = new Set(items.filter(canClear).map(item => item.snapshot));
+      const removed = clearLegacy(snapshots);
+      readPreview();
+      importStatus.textContent = `已清除 ${removed} 筆已核對且自預覽後沒有變更的本機待辦。`;
+      onChange();
+    } catch {
+      if (session === owner) importStatus.textContent = '本機待辦清除失敗，請重試。';
+    } finally {
+      if (session === owner) setBusy(false);
+    }
   }
 
   async function write(action, apply) {
@@ -82,9 +226,11 @@ export function createTodos({ document, alert, readLocal, saveData, service, rea
   }
 
   function save(values, id) {
-    const text = values.text.trim();
+    const previous = rows.get(id);
+    const retainedTitle = previous?.legacySourceId && previous.text === values.text;
+    const text = retainedTitle ? values.text : values.text.trim();
     const minutes = values.estimatedMinutes ? Number(values.estimatedMinutes) : null;
-    if (!text || Array.from(text).length > 200) {
+    if (!text || (!retainedTitle && Array.from(text).length > 200)) {
       alert('請輸入 1 至 200 字的任務內容。');
       return false;
     }
@@ -150,6 +296,8 @@ export function createTodos({ document, alert, readLocal, saveData, service, rea
     session = user ? { userId: user.id } : null;
     pendingRead = null;
     rows.clear();
+    verified.clear();
+    closePreview();
     readMessage = '';
     writeMessage = '';
     setBusy(false);
@@ -172,7 +320,11 @@ export function createTodos({ document, alert, readLocal, saveData, service, rea
     }, editing?.id) && owner === session) resetForm();
   });
   get('todo-cancel').addEventListener('click', resetForm);
-  reload.addEventListener('click', load);
+  reload.addEventListener('click', () => load(preview?.items));
+  importOpen.addEventListener('click', openPreview);
+  importConfirm.addEventListener('click', importPreview);
+  importClear.addEventListener('click', clearPreview);
+  importClose.addEventListener('click', closePreview);
 
   function render() {
     const todos = read();

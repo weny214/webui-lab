@@ -34,12 +34,16 @@ try {
           const filters = [];
           let operation = 'select';
           let values;
+          let range;
           const query = {
             select() { return query; },
             order() { return query; },
+            range(start, end) { range = [start, end + 1]; return query; },
             eq(key, value) { filters.push(row => row[key] === value); return query; },
+            in(key, values) { filters.push(row => values.includes(row[key])); return query; },
             is(key, value) { filters.push(row => row[key] === value); return query; },
             insert(input) { operation = 'insert'; values = input; return query; },
+            upsert(input, options) { operation = 'upsert'; values = { input, options }; return query; },
             update(input) { operation = 'update'; values = input; return query; },
             async single() {
               if (table === 'todos' && window.__failTodoWrite) return { error: new Error('offline') };
@@ -51,7 +55,22 @@ try {
               const row = rows.find(row => filters.every(filter => filter(row)));
               return row ? { data: { ...Object.assign(row, values) } } : { error: new Error('missing row') };
             },
-            then(resolve) { resolve({ data: rows.filter(row => filters.every(filter => filter(row))).map(row => ({ ...row })) }); }
+            then(resolve) {
+              if (operation === 'upsert') {
+                const { input, options } = values;
+                if (options.onConflict !== 'user_id,legacy_source_id' || !options.ignoreDuplicates) {
+                  resolve({ error: new Error('unexpected import conflict options') });
+                  return;
+                }
+                if (!rows.some(row => row.user_id === input.user_id && row.legacy_source_id === input.legacy_source_id)) {
+                  rows.push({ id: String(rows.length + 1), deleted_at: null, ...input });
+                }
+                resolve({ data: null });
+                return;
+              }
+              const selected = rows.filter(row => filters.every(filter => filter(row)));
+              resolve({ data: (range ? selected.slice(...range) : selected).map(row => ({ ...row })) });
+            }
           };
           return query;
         }
@@ -193,7 +212,33 @@ try {
     assert.equal((await persisted()).todos.length, 0);
     await page.locator('#nav-calendar').click();
     assert.doesNotMatch(await page.locator('#calendar-view-container').innerText(), /無科目任務/);
-    console.log('PASS: actual modal retry saves once, day view renders todos as text, and recurrence is disabled and guarded.');
+    await page.evaluate(() => {
+      const key = 'studyhub_local_browser-fixture';
+      const original = JSON.parse(localStorage.getItem(key)) || { calendarEvents: [], focusMinutesTotal: 0 };
+      original.todos = [{ id: 4000, text: '<b>舊待辦</b>', date: '2026-10-28', time: '09:20', completed: true }];
+      localStorage.setItem(key, JSON.stringify(original));
+    });
+    const beforeImport = await persisted();
+    await page.locator('#nav-todos').click();
+    await page.locator('#todo-import-open').click();
+    await page.getByText('待匯入 1 筆，已核對 0 筆', { exact: false }).waitFor();
+    assert.equal(await page.locator('#todo-import-list b').count(), 0);
+    assert.match(await page.locator('#todo-import-list').innerText(), /<b>舊待辦<\/b>.*09:20.*已完成/);
+    assert.equal(await page.locator('#todo-list-container').getByText('<b>舊待辦</b>').count(), 0);
+    await page.locator('#todo-import-confirm').click();
+    await page.getByText('已核對 1/1 筆。').waitFor();
+    const imported = page.locator('#todo-list-container').getByText('<b>舊待辦</b>');
+    assert.equal(await imported.count(), 1);
+    assert.equal(await page.locator('#todo-list-container').getByRole('checkbox', { name: '完成 <b>舊待辦</b>' }).isChecked(), true);
+    assert.deepEqual(await persisted(), beforeImport);
+    await page.locator('#todo-import-open').click();
+    assert.equal(await page.locator('#todo-import-confirm').isVisible(), false);
+    await page.locator('#todo-import-clear').click();
+    await page.getByText('已清除 1 筆', { exact: false }).waitFor();
+    assert.deepEqual(await persisted(), { ...beforeImport, todos: [] });
+    assert.equal(await imported.count(), 1);
+    assert.deepEqual(errors, []);
+    console.log('PASS: browser modal retry, calendar, recurrence guard, and local todo import preview, verification and separate cleanup.');
 
     await page.locator('#nav-pomodoro').click();
     await page.locator('#mode-focus').click();
