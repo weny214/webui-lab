@@ -176,6 +176,48 @@ test('focus completes at its deadline despite delayed callbacks without changing
   await h.click('timer-history-reload');
   assert.equal(h.get('timer-history').children.length, 1);
   assert.match(h.get('timer-history').children[0].children[1].textContent, /專注 1500 秒/);
+  assert.equal(h.get('stat-focus-time').textContent, '25 分 0 秒');
+  assert.equal(h.get('stat-focus-local').textContent, '12 分鐘');
+});
+
+test('dashboard clears the other account total, ignores late responses and retries failures', async () => {
+  const { initializeApp } = await import('../app.js');
+  let completeA;
+  const pendingA = new Promise(resolve => { completeA = resolve; });
+  let signalA;
+  let failB = true;
+  const h = mountApp(initializeApp, {
+    initialData: { focusMinutesTotal: 12 },
+    timerService: {
+      read: async () => ({ active: null, server_now: new Date().toISOString() }),
+      history: async () => [],
+      async total(userId, signal) {
+        if (userId === 'A') {
+          if (signalA) return 720;
+          signalA = signal;
+          return pendingA;
+        }
+        if (failB) throw new Error('offline');
+        return 67;
+      }
+    }
+  });
+  const loginA = h.session({ id: 'A' });
+  assert.equal(h.get('stat-focus-local').textContent, '12 分鐘');
+  const loginB = h.session({ id: 'B' });
+  assert.equal(signalA.aborted, true);
+  assert.equal(h.get('stat-focus-time').textContent, '—');
+  assert.equal(h.get('stat-focus-local').textContent, '0 分鐘');
+  await loginB;
+  assert.match(h.get('stat-focus-status').textContent, /無法讀取/);
+  assert.equal(h.get('stat-focus-retry').hidden, false);
+  failB = false;
+  await h.click('stat-focus-retry');
+  assert.equal(h.get('stat-focus-time').textContent, '1 分 7 秒');
+  assert.equal(h.get('stat-focus-retry').hidden, true);
+  completeA(900);
+  await loginA;
+  assert.equal(h.get('stat-focus-time').textContent, '1 分 7 秒');
 });
 
 test('an expired timer can finish while the history request is still pending', async () => {

@@ -111,8 +111,11 @@
                 </div>
                 <div class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] flex items-center justify-between">
                     <div>
-                        <p class="text-xs text-stone-500 font-medium">舊本機專注累計</p>
-                        <h3 id="stat-focus-time" class="text-3xl font-extrabold text-[#8D7B68] mt-1">0 分鐘</h3>
+                        <p class="text-xs text-stone-500 font-medium">雲端累計專注</p>
+                        <h3 id="stat-focus-time" class="text-3xl font-extrabold text-[#8D7B68] mt-1">—</h3>
+                        <p class="text-xs text-stone-600 mt-2">舊本機累計 <span id="stat-focus-local">0 分鐘</span></p>
+                        <p id="stat-focus-status" role="status" class="text-xs text-stone-600"></p>
+                        <button id="stat-focus-retry" type="button" hidden class="border rounded px-2 py-1 mt-1 text-xs">重試讀取雲端累計</button>
                     </div>
                     <div class="bg-[#F5EBE6] p-3 rounded-full text-[#8D7B68]"><i class="fa-solid fa-stopwatch text-xl"></i></div>
                 </div>

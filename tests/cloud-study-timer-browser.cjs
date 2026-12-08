@@ -45,12 +45,17 @@ async function main() {
     assert.equal(result.status, 200);
     return result.body;
   };
+  function expectedTotal(rows) {
+    const seconds = rows.filter(row => row.ended_at && !row.discarded && row.mode !== 'break')
+      .reduce((sum, row) => sum + row.focused_seconds, 0);
+    return Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+  }
 
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
   try {
     const errors = [];
-    async function context() {
-      const result = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+    async function context(instance = browser) {
+      const result = await instance.newContext({ viewport: { width: 1440, height: 900 } });
       await result.route('**/config/supabase.js', route => route.fulfill({
         contentType: 'application/javascript',
         body: 'export const createSupabaseClient = sdk => sdk.createClient(' +
@@ -77,6 +82,11 @@ async function main() {
       await page.locator('#nav-pomodoro').click();
       await page.locator('#timer-display').waitFor();
     }
+    async function expectDashboard(page, text, local) {
+      await page.locator('#nav-dashboard').click();
+      await page.locator('#stat-focus-time').getByText(text, { exact: true }).waitFor();
+      assert.equal(await page.locator('#stat-focus-local').textContent(), local);
+    }
     const contextA = await context();
     const first = await open(contextA);
     await login(first, credentials[0]);
@@ -84,6 +94,7 @@ async function main() {
     await first.evaluate(key => localStorage.setItem(key, JSON.stringify({ focusMinutesTotal: 42 })), localKey);
     await first.reload();
     await first.locator('#account-panel').waitFor();
+    await expectDashboard(first, '0 分 0 秒', '42 分鐘');
     await timerPage(first);
     await first.locator('#timer-course').selectOption(courseId);
     await button(first, '開始專注').click();
@@ -138,6 +149,7 @@ async function main() {
     await second.locator('#account-panel').waitFor();
     await timerPage(second);
     await button(second, '暫停').waitFor();
+    await first.waitForTimeout(1100);
     let lost = false;
     await first.route('**/rpc/studyhub_change_timer', async route => {
       if (lost || route.request().postDataJSON()?.p_action !== 'finish') return route.continue();
@@ -162,6 +174,15 @@ async function main() {
     assert.deepEqual((await readRows(authA)).filter(row => row.todo_id === taskId), saved);
     assert.equal(await first.locator('#timer-history li').filter({ hasText: 'AVL 作業' }).count(), 1);
     assert.equal(await first.locator('#timer-local-minutes').textContent(), '42 分鐘');
+    const totalAfterRetry = expectedTotal(await readRows(authA));
+    await first.locator('#stat-focus-time').getByText(totalAfterRetry, { exact: true }).waitFor({ state: 'attached' });
+    await second.locator('#stat-focus-time').getByText(totalAfterRetry, { exact: true }).waitFor({ state: 'attached' });
+    await expectDashboard(first, totalAfterRetry, '42 分鐘');
+    await expectDashboard(second, totalAfterRetry, '42 分鐘');
+    await first.reload();
+    await first.locator('#account-panel').waitFor();
+    await expectDashboard(first, totalAfterRetry, '42 分鐘');
+    await Promise.all([timerPage(first), timerPage(second)]);
     const sameTask = await api('/rest/v1/todos?id=eq.' + taskId, authA, undefined, 'GET');
     assert.deepEqual(sameTask.body[0], task.body[0]);
 
@@ -314,7 +335,7 @@ async function main() {
       await timerPage(reopened);
       let closedRecord;
       try {
-        await reopened.locator('#timer-save-status').getByText('專注計時已結束。', { exact: true }).waitFor();
+        await button(reopened, '開始專注').and(reopened.locator(':enabled')).waitFor();
         closedRecord = await verifyExpired(closedId);
       } finally {
         releaseHistory();
@@ -341,6 +362,51 @@ async function main() {
     openRows = (await readRows(authA)).filter(row => !row.ended_at);
     assert.equal(openRows.length, 0);
     console.log('PASS: a retry of the ignored concurrent start does not create a new timer');
+    if (process.env.STUDYHUB_TEST_DB_CONTAINER) {
+      // Exercise both the 20-row history limit and the aggregate's 200-row fetch limit.
+      const before = await readRows(authA);
+      execFileSync('docker', ['exec', '-i', process.env.STUDYHUB_TEST_DB_CONTAINER, 'psql', '-U', 'postgres',
+        '-v', 'ON_ERROR_STOP=1', '-v', 'fixture_owner=' + a.user.id], { input: `
+          insert into public.study_sessions(id,user_id,mode,started_at,ended_at,active_ms,discarded)
+          select gen_random_uuid(), :'fixture_owner'::uuid, 'free',
+                 now() - interval '1 year', now() - interval '1 year' + interval '7 seconds', 7000, false
+          from generate_series(1, 225);
+          insert into public.study_sessions(id,user_id,mode,started_at,ended_at,active_ms,discarded)
+          values (gen_random_uuid(), :'fixture_owner'::uuid, 'focus', now() - interval '1 minute', now(), 60000, true),
+                 (gen_random_uuid(), :'fixture_owner'::uuid, 'break', now() - interval '1 minute', now(), 60000, false),
+                 (gen_random_uuid(), :'fixture_owner'::uuid, 'free', now() - interval '1 minute', null, 60000, false);
+        `, stdio: ['pipe', 'pipe', 'pipe'] });
+      const allRows = await readRows(authA);
+      assert.equal(allRows.length, before.length + 228);
+      const seeded = allRows.filter(row => !before.some(old => old.id === row.id));
+      assert.equal(seeded.filter(row => row.ended_at && !row.discarded && row.mode !== 'break').length, 225);
+      assert.equal(expectedTotal(seeded), '26 分 15 秒');
+      const otherBrowser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE_PATH });
+      try {
+        let failedRead = false;
+        const fresh = await open(await context(otherBrowser), page => page.route('**/rest/v1/study_sessions?*', route => {
+          if (!failedRead && new URL(route.request().url()).searchParams.get('select') === 'id,focused_seconds') {
+            failedRead = true;
+            return route.abort();
+          }
+          return route.continue();
+        }));
+        await login(fresh, credentials[0]);
+        await fresh.locator('#stat-focus-status').getByText(/無法讀取雲端累計/).waitFor();
+        assert.equal(await fresh.locator('#stat-focus-time').textContent(), '—');
+        await fresh.locator('#stat-focus-retry').click();
+        await expectDashboard(fresh, expectedTotal(allRows), '0 分鐘');
+        await timerPage(fresh);
+        await fresh.locator('#timer-history-more').waitFor();
+        assert.equal(await fresh.locator('#timer-history li').count(), 20);
+        await expectDashboard(fresh, expectedTotal(allRows), '0 分鐘');
+        assert.equal(failedRead, true);
+      } finally {
+        await otherBrowser.close();
+      }
+      console.log('PASS: dashboard totals every eligible row across 200+ records while history shows 20; a new browser reads the same total and retries errors');
+    }
+    await expectDashboard(secondAccount, '0 分 0 秒', '0 分鐘');
     assert.deepEqual(errors, []);
     console.log('PASS: isolated Supabase timer start/pause/resume/finish, active and paused reload, course/task links, lost response retry, two tabs, two accounts and legacy minutes');
   } finally {

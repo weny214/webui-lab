@@ -14,7 +14,7 @@ function formatDuration(seconds) {
   return String(minutes).padStart(2, '0') + ':' + String(seconds % 60).padStart(2, '0');
 }
 
-export function createPomodoro({ document, clock, service, newId, confirm, readCourses, getFocusMinutes }) {
+export function createPomodoro({ document, clock, service, newId, confirm, readCourses, getFocusMinutes, onSessionEnded }) {
   const get = id => document.getElementById(id);
   let owner = null;
   let epoch = 0;
@@ -163,7 +163,10 @@ export function createPomodoro({ document, clock, service, newId, confirm, readC
       accept(result);
       studyStatus = '';
       if (previous?.course_id !== active?.course_id) renderCourses();
-      if (previous && previous.id !== active?.id) void loadHistory();
+      if (previous && previous.id !== active?.id) {
+        void loadHistory();
+        if (previous.mode !== 'break') void onSessionEnded();
+      }
     } catch (error) {
       if (version === epoch) {
         lastSync = clock.now();
@@ -191,6 +194,7 @@ export function createPomodoro({ document, clock, service, newId, confirm, readC
     try {
       const result = await service[request.type](request);
       if (version !== epoch) return;
+      const previous = active;
       const priorMode = mode;
       accept(result);
       pending = null;
@@ -201,6 +205,7 @@ export function createPomodoro({ document, clock, service, newId, confirm, readC
       }
       renderCourses();
       if (!active || request.action === 'finish' || request.action === 'expire') void loadHistory();
+      if (previous && previous.mode !== 'break' && previous.id !== active?.id) void onSessionEnded();
     } catch (error) {
       if (version !== epoch) return;
       if (['22023', '23514', '42501'].includes(error.code)) {

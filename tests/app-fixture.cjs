@@ -130,6 +130,7 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
     todoService: todoService || { list: async () => [] },
     timerService: timerService || {
       read: () => currentTimer().read(), history: offset => currentTimer().history(offset),
+      total: () => currentTimer().total(),
       start: request => currentTimer().start(request), change: request => currentTimer().change(request)
     },
     newTimerId: () => String(++timerId),

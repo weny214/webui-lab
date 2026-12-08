@@ -35,9 +35,14 @@ try {
         from(table) {
           if (table === 'study_sessions') {
             let offset = 0;
+            let limit = 20;
+            let cursor;
             const query = { select: () => query, not: () => query, eq: () => query, neq: () => query,
-              order: () => query, range(start) { offset = start; return query; },
-              then: resolve => timer.history(offset).then(data => resolve({data})) };
+              order: () => query, abortSignal: () => query, range(start) { offset = start; return query; },
+              limit(count) { limit = count; return query; }, gt(field, id) { cursor = id; return query; },
+              then: resolve => timer.history(offset, limit).then(rows => {
+                resolve({data: cursor ? rows.filter(row => row.id > cursor) : rows});
+              }) };
             return query;
           }
           const rows = tables[table];

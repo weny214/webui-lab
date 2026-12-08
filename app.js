@@ -12,7 +12,7 @@ import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
 import { createCourses } from './features/courses.js';
 import { createTodos } from './features/todos.js';
-import { renderDashboard } from './features/dashboard.js';
+import { createDashboardFocusTotal, renderDashboard } from './features/dashboard.js';
 import { createCalendar } from './features/calendar.js';
 import { createPomodoro } from './features/pomodoro.js';
 
@@ -38,6 +38,7 @@ export function initializeApp({
   let currentTab = 'dashboard';
 
   const local = createLocalState(createLocalStorage(() => storage ?? window.localStorage));
+  const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
     openSchedule: id => schedules.open(id),
@@ -79,7 +80,8 @@ export function initializeApp({
   });
   const pomodoro = createPomodoro({
     document, clock, service: timerService, newId: newTimerId, confirm: window.confirm.bind(window),
-    readCourses: courses.read, getFocusMinutes: () => local.read().focusMinutesTotal
+    readCourses: courses.read, getFocusMinutes: () => local.read().focusMinutesTotal,
+    onSessionEnded: () => focusTotal.refresh(true)
   });
   const navigation = createNavigation({
     document, window,
@@ -87,6 +89,7 @@ export function initializeApp({
       currentTab = tab;
       if (tab === 'calendar') calendar.render();
       if (tab === 'pomodoro') pomodoro.open();
+      if (tab === 'dashboard') void focusTotal.refresh();
     }
   });
   for (const link of document.querySelectorAll('[data-open-tab]')) {
@@ -137,13 +140,14 @@ export function initializeApp({
 
     calendar.clear();
     local.load(id);
+    const totalLoading = focusTotal.setUser(id);
     navigation.switchTab('dashboard');
     auth.render(user);
     navigation.setUser(user);
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
     const timerLoading = pomodoro.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading]);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading]);
   }
 
   auth.render(null);

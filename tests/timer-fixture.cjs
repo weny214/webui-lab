@@ -7,9 +7,12 @@ function createTimerFixture(now = Date.now) {
   });
   return {
     async read() { return read(); },
-    async history(offset = 0) {
+    async history(offset = 0, limit = 20) {
       return [...rows.values()].filter(row => row.ended_at && !row.discarded && row.mode !== 'break')
-        .reverse().slice(offset, offset + 20);
+        .reverse().slice(offset, offset + limit);
+    },
+    async total() {
+      return (await this.history(0, rows.size)).reduce((sum, row) => sum + row.focused_seconds, 0);
     },
     async start({ id, mode, courseId, todoId }) {
       if (!read().active && !rows.has(id)) {
