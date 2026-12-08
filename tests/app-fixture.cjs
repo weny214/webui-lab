@@ -1,5 +1,5 @@
 // Lightweight DOM, Auth, storage, and clock doubles for the real application entry point.
-function mountApp(initializeApp, { courseService, scheduleService, todoService, initialData, pageUrl, auth } = {}) {
+function mountApp(initializeApp, { courseService, scheduleService, exceptionService, todoService, initialData, pageUrl, auth } = {}) {
   class Element {
     constructor() {
       this.value = '';
@@ -47,6 +47,8 @@ function mountApp(initializeApp, { courseService, scheduleService, todoService, 
     }
     reset() { this.resetCount++; this.onReset?.(); }
     focus() {}
+    showModal() { this.open = true; }
+    close() { this.open = false; }
   }
 
   const elements = new Map();
@@ -118,6 +120,7 @@ function mountApp(initializeApp, { courseService, scheduleService, todoService, 
     } },
     courseService: courseService || { list: async () => [] },
     scheduleService: scheduleService || { list: async () => [] },
+    exceptionService: exceptionService || { list: async () => [] },
     todoService: todoService || { list: async () => [] },
     storage,
     clock: {

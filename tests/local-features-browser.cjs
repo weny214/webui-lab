@@ -23,7 +23,7 @@ try {
     await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
       contentType: 'application/javascript',
       body: `window.supabase = {createClient() {
-        const tables = { courses: [], todos: [], course_schedules: [] };
+        const tables = { courses: [], todos: [], course_schedules: [], course_schedule_exceptions: [] };
         return {
         auth: {
           onAuthStateChange(cb) {setTimeout(() => cb('INITIAL_SESSION', {user: {id: 'browser-fixture', email: 'fixture@example.invalid'}}), 0);},

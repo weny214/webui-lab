@@ -1,6 +1,6 @@
-import { overlaps, weekdays } from '../utils/schedule-dates.js';
+import { matchesRule, overlaps, weekdays } from '../utils/schedule-dates.js';
 
-export function createSchedules({ document, service, readCourses, confirm, onChange }) {
+export function createSchedules({ document, service, exceptionService, readCourses, readExceptions, replaceExceptions, confirm, onChange }) {
   const get = id => document.getElementById('schedule-' + id);
   const panel = get('panel');
   const status = get('status');
@@ -26,6 +26,7 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
     editId = null;
     get('submit').textContent = '新增時段';
     get('cancel').hidden = true;
+    get('exceptions').hidden = true;
   }
 
   function render() {
@@ -34,6 +35,7 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
     get('reload').disabled = busy;
     get('fields').disabled = busy;
     get('submit').disabled = busy || !ready;
+    renderExceptions(course && rules.find(rule => rule.id === editId));
     if (!course) return;
 
     get('title').textContent = course.name + ' · 每週時段';
@@ -69,12 +71,48 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
     }
   }
 
-  function open(id) {
+  function renderExceptions(rule) {
+    const section = get('exceptions');
+    section.hidden = !rule;
+    if (!rule) return;
+    const list = get('exception-list');
+    list.replaceChildren();
+    const exceptions = readExceptions().filter(row => row.schedule_id === rule.id)
+      .sort((a, b) => a.original_date.localeCompare(b.original_date));
+    if (!exceptions.length) list.textContent = '目前沒有單次例外。';
+    for (const row of exceptions) {
+      const valid = matchesRule(rule, row.original_date);
+      const item = document.createElement('li');
+      item.className = 'border rounded-lg p-2';
+      const details = document.createElement('p');
+      const change = row.cancelled ? '停課' : [
+        '調課至 ' + row.moved_date,
+        row.start_time.slice(0, 5) + '–' + row.end_time.slice(0, 5),
+        row.classroom || '沿用時段教室'
+      ].join(' · ');
+      details.textContent = ['原上課日期 ' + row.original_date, change, valid ? '生效中' : '暫時失效'].join(' · ');
+      item.append(details);
+      if (!valid) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'border rounded px-3 py-1 mt-1';
+        button.textContent = '移除此例外';
+        button.disabled = busy;
+        button.addEventListener('click', () => removeException(rule.id, row.original_date));
+        item.append(button);
+      }
+      list.append(item);
+    }
+  }
+
+  function open(id, ruleId) {
     if (busy && ready) return;
     courseId = id;
     resetForm();
     render();
-    get('title').focus();
+    const rule = rules.find(row => row.id === ruleId && row.course_id === id);
+    if (rule && ready) return edit(rule);
+    else get('title').focus();
   }
 
   function edit(rule) {
@@ -86,6 +124,9 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
     get('submit').textContent = '儲存時段';
     get('cancel').hidden = false;
     get('weekday').focus();
+    return run(async version => {
+      await refreshExceptions(rule.id, user.id, version);
+    });
   }
 
   async function run(work) {
@@ -137,6 +178,18 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
     }
   }
 
+  async function refreshExceptions(id, ownerId, version) {
+    try {
+      const rows = await exceptionService.list(ownerId, id);
+      if (version !== epoch) return null;
+      replaceExceptions(id, rows);
+      return rows;
+    } catch {
+      if (version === epoch) status.textContent = '無法讀取最新單次例外，請重試。';
+      return null;
+    }
+  }
+
   function setUser(nextUser) {
     epoch++;
     user = nextUser;
@@ -170,6 +223,8 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
       rules = rows;
       loadStatus = '';
       if (activeCourse()?.id !== course.id || !confirmSlot(values, course, id)) return;
+      if (id && !await confirmExceptionChanges(id, ownerId, values, version)) return;
+      if (version !== epoch || activeCourse()?.id !== course.id) return;
       const row = await service.save(id, ownerId, course.id, values);
       return () => {
         rules = id ? rules.map(rule => rule.id === id ? row : rule) : [...rules, row];
@@ -177,6 +232,32 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
         status.textContent = '每週時段已儲存至雲端。';
       };
     });
+  }
+
+  async function confirmExceptionChanges(id, ownerId, values, version) {
+    const current = rules.find(rule => rule.id === id);
+    if (!current) {
+      status.textContent = '這組時段已不存在，請重新讀取雲端課程。';
+      return false;
+    }
+    const changed = current.weekday !== values.weekday ||
+      current.starts_on !== values.starts_on || current.ends_on !== values.ends_on;
+    if (!changed) return true;
+    const exceptions = await refreshExceptions(id, ownerId, version);
+    if (!exceptions) return false;
+    const counts = { inactive: 0, reactivated: 0 };
+    for (const row of exceptions) {
+      const before = matchesRule(current, row.original_date);
+      const after = matchesRule(values, row.original_date);
+      if (before && !after) counts.inactive++;
+      if (!before && after) counts.reactivated++;
+    }
+    if (!counts.inactive && !counts.reactivated) return true;
+    const prompt = counts.inactive + ' 筆單次例外將暫時失效，' +
+      counts.reactivated + ' 筆將重新生效。仍要儲存嗎？';
+    if (confirm(prompt)) return true;
+    status.textContent = '已取消儲存，輸入已保留。';
+    return false;
   }
 
   function confirmSlot(values, course, id) {
@@ -201,13 +282,42 @@ export function createSchedules({ document, service, readCourses, confirm, onCha
   }
 
   function remove(id) {
-    if (!activeCourse() || !ready || busy || !confirm('確定移除此規則及由它產生的課堂？')) return;
-    return run(async () => {
+    if (!activeCourse() || !ready || busy) return;
+    return run(async version => {
+      const exceptions = await refreshExceptions(id, user.id, version);
+      if (!exceptions || !activeCourse()) return;
+      if (!confirm('確定移除整組時段？這會永久刪除 ' + exceptions.length + ' 筆單次例外（包含失效例外）。')) return;
       await service.remove(id);
       return () => {
         rules = rules.filter(rule => rule.id !== id);
+        replaceExceptions(id, []);
         if (editId === id) resetForm();
         status.textContent = '已移除時段。';
+      };
+    });
+  }
+
+  function removeException(id, originalDate) {
+    if (!activeCourse() || !ready || busy) return;
+    const ownerId = user.id;
+    return run(async version => {
+      const [latestRules, exceptions] = await Promise.all([
+        readRules(version, '無法讀取最新課表，請重試。'),
+        refreshExceptions(id, ownerId, version)
+      ]);
+      if (!latestRules || !exceptions || version !== epoch || !activeCourse()) return;
+      rules = latestRules;
+      const rule = rules.find(row => row.id === id);
+      if (!rule || !exceptions.some(row => row.original_date === originalDate)) return;
+      if (matchesRule(rule, originalDate)) {
+        status.textContent = '此例外已重新生效，請到行事曆管理。';
+        return;
+      }
+      if (!confirm('確定永久移除原上課日期 ' + originalDate + ' 的失效例外？')) return;
+      await exceptionService.remove(ownerId, id, originalDate);
+      return () => {
+        replaceExceptions(id, exceptions.filter(row => row.original_date !== originalDate));
+        status.textContent = '已移除失效例外。';
       };
     });
   }

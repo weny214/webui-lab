@@ -1,7 +1,8 @@
-import { occursOn, taipeiCalendarDate, weekdays } from '../utils/schedule-dates.js';
+import { taipeiCalendarDate, weekdays } from '../utils/schedule-dates.js';
+import { createOccurrenceLookup } from '../utils/schedule-occurrences.js';
 import { escapeHtml } from '../utils/html.js';
 
-export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, readCourses, readSchedules, readScheduleStatus, openTodo }) {
+export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, readCourses, readSchedules, readScheduleStatus, readExceptions, openLesson, openTodo }) {
   let currentCalendarDate = taipeiCalendarDate(clock.now());
   let currentView = 'week';
   let modalVersion = 0;
@@ -79,15 +80,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     container.innerHTML = '';
     renderViewButtons();
     document.getElementById('calendar-schedule-status').textContent = readScheduleStatus();
-    const courses = new Map(readCourses().map(course => [course.id, course]));
-    const rules = readSchedules();
-    const lessons = date => {
-      const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
-      return rules.flatMap(rule => {
-        const course = courses.get(rule.course_id);
-        return course && occursOn(rule, course, date, weekday) ? [{ rule, course }] : [];
-      }).sort((a, b) => a.rule.start_time.localeCompare(b.rule.start_time));
-    };
+    const lessons = createOccurrenceLookup(readSchedules(), readCourses(), readExceptions());
 
     const todosByDate = groupTodosByDate();
     if (currentView === 'year') {
@@ -355,17 +348,26 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
   }
 
   function appendLessons(container, lessons) {
-    for (const { rule, course } of lessons) {
-      const item = document.createElement('div');
-      item.className = 'calendar-lesson rounded p-1.5 bg-[#F5EBE6]';
+    for (const lesson of lessons) {
+      const { rule, course, exception, startTime, endTime, classroom } = lesson;
+      const cancelled = exception?.cancelled;
+      const item = document.createElement(course.deleted_at ? 'div' : 'button');
+      item.className = cancelled ? 'calendar-cancelled' : 'calendar-lesson rounded p-1.5 bg-[#F5EBE6]';
       item.style.borderInlineStart = '3px solid ' + course.color;
-      const time = document.createElement('div');
-      time.textContent = rule.start_time.slice(0, 5) + '–' + rule.end_time.slice(0, 5);
+      if (!course.deleted_at) {
+        item.type = 'button';
+        item.addEventListener('click', () => openLesson(lesson));
+      }
+      const time = document.createElement('span');
+      time.className = 'block';
+      time.textContent = startTime.slice(0, 5) + '–' + endTime.slice(0, 5);
       const name = document.createElement('strong');
       name.textContent = course.name;
-      const details = document.createElement('div');
-      details.textContent = [rule.teacher ?? course.teacher, rule.classroom ?? course.classroom]
-        .filter(Boolean).join(' · ');
+      const details = document.createElement('span');
+      details.className = 'block';
+      details.textContent = cancelled ? '已停課' : [
+        rule.teacher ?? course.teacher, classroom, exception ? '單次調整' : ''
+      ].filter(Boolean).join(' · ');
       item.append(time, name, details);
       container.append(item);
     }
