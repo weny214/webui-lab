@@ -1,6 +1,6 @@
 import { getLegacyTodos } from '../services/legacy-todos.js';
 
-export function createTodos({ document, alert, confirm, readLocal, readLegacy, clearLegacy, saveData, service, readCourses, onChange }) {
+export function createTodos({ document, alert, confirm, readLocal, readLegacy, clearLegacy, saveData, service, readCourses, onChange, startTimer }) {
   const get = id => document.getElementById(id);
   const form = get('todo-form');
   const container = get('todo-list-container');
@@ -395,6 +395,13 @@ export function createTodos({ document, alert, confirm, readLocal, readLegacy, c
         button.textContent = '編輯';
         button.addEventListener('click', () => edit(todo));
         actions.append(button);
+        if (!todo.completed) {
+          const timer = document.createElement('button');
+          timer.type = 'button';
+          timer.textContent = '開始計時';
+          timer.addEventListener('click', () => startTimer(todo));
+          actions.append(timer);
+        }
       }
       row.append(main, actions);
       container.append(row);

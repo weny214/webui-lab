@@ -1,5 +1,7 @@
+const { createTimerFixture } = require('./timer-fixture.cjs');
+
 // Lightweight DOM, Auth, storage, and clock doubles for the real application entry point.
-function mountApp(initializeApp, { courseService, scheduleService, exceptionService, todoService, initialData, pageUrl, auth } = {}) {
+function mountApp(initializeApp, { courseService, scheduleService, exceptionService, timerService, todoService, initialData, pageUrl, auth } = {}) {
   class Element {
     constructor() {
       this.value = '';
@@ -101,6 +103,10 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
   let intervalId = 0;
   let onAuthStateChange;
   const scheduled = [];
+  const timers = new Map();
+  let userId = null;
+  let timerId = 0;
+  const currentTimer = () => timers.get(userId);
   const window = {
     document,
     location: { href: pageUrl || 'http://localhost:7777/' },
@@ -122,6 +128,11 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
     scheduleService: scheduleService || { list: async () => [] },
     exceptionService: exceptionService || { list: async () => [] },
     todoService: todoService || { list: async () => [] },
+    timerService: timerService || {
+      read: () => currentTimer().read(), history: offset => currentTimer().history(offset),
+      start: request => currentTimer().start(request), change: request => currentTimer().change(request)
+    },
+    newTimerId: () => String(++timerId),
     storage,
     clock: {
       now: () => now,
@@ -134,8 +145,11 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
     alerts, gated, get, stored,
     failStorage(value) { storageFails = value; },
     data(id = 'A') { return JSON.parse(stored.get('studyhub_local_' + id) || '{"todos":[],"calendarEvents":[],"focusMinutesTotal":0}'); },
-    advance(ms) { now += ms; for (const callback of [...intervals.values()]) callback(); },
+    advance(ms) { now += ms; return Promise.all([...intervals.values()].map(callback => callback())); },
+    now: () => now,
     session(user) {
+      userId = user?.id;
+      if (userId && !timers.has(userId)) timers.set(userId, createTimerFixture(() => now));
       onAuthStateChange('TEST_SESSION', user ? { user } : null);
       return scheduled.shift()();
     },

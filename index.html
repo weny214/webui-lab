@@ -59,7 +59,7 @@
                 <button id="nav-courses" type="button" data-tab="courses" aria-controls="tab-courses">課程管理</button>
                 <button id="nav-todos" type="button" data-tab="todos" aria-controls="tab-todos">待辦事項</button>
                 <button id="nav-calendar" type="button" data-tab="calendar" aria-controls="tab-calendar">行事曆</button>
-                <button id="nav-pomodoro" type="button" data-tab="pomodoro" aria-controls="tab-pomodoro">番茄鐘</button>
+                <button id="nav-pomodoro" type="button" data-tab="pomodoro" aria-controls="tab-pomodoro">學習計時</button>
             </nav>
         </aside>
         <div id="app-content" class="app-content">
@@ -81,7 +81,7 @@
     <!-- Main Container -->
     <main id="main-content" data-auth-required hidden class="max-w-6xl mx-auto px-4 py-6 w-full flex-grow">
         <section class="feature-notice" aria-label="資料儲存與課程狀態">
-            <p>課程與新待辦儲存在雲端。舊本機待辦、一般行程與專注時間按帳號保存在此瀏覽器。</p>
+            <p>課程、雲端待辦與學習計時儲存在雲端。舊本機待辦、一般行程與舊累計分鐘保存在此瀏覽器。</p>
             <p id="course-status" role="status" aria-live="polite"></p>
             <button id="course-reload" type="button" class="border rounded px-3 py-1">重新讀取雲端課程</button>
         </section>
@@ -111,7 +111,7 @@
                 </div>
                 <div class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] flex items-center justify-between">
                     <div>
-                        <p class="text-xs text-stone-500 font-medium">累積專注時間</p>
+                        <p class="text-xs text-stone-500 font-medium">舊本機專注累計</p>
                         <h3 id="stat-focus-time" class="text-3xl font-extrabold text-[#8D7B68] mt-1">0 分鐘</h3>
                     </div>
                     <div class="bg-[#F5EBE6] p-3 rounded-full text-[#8D7B68]"><i class="fa-solid fa-stopwatch text-xl"></i></div>
@@ -269,22 +269,35 @@
         <section id="tab-pomodoro" class="hidden space-y-6">
             <div class="bg-white p-8 rounded-2xl shadow-sm border border-[#E3D5C8] max-w-md mx-auto text-center space-y-6">
                 <div class="flex justify-center space-x-2">
-                    <button id="mode-focus" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#8D7B68] text-white transition">專注 (25m)</button>
-                    <button id="mode-break" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32] transition">休息 (5m)</button>
+                    <button id="mode-focus" type="button" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32] transition">專注 (25m)</button>
+                    <button id="mode-free" type="button" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32]">自由計時</button>
+                    <button id="mode-break" type="button" class="px-4 py-1.5 rounded-full text-xs font-bold bg-[#F5EBE6] text-[#4A3B32] transition">休息 (5m)</button>
                 </div>
 
                 <div class="text-6xl md:text-7xl font-mono font-extrabold text-[#4A3B32] tracking-wider my-6" id="timer-display">
                     25:00
                 </div>
 
-                <div class="flex justify-center space-x-4">
-                    <button id="timer-toggle-btn" class="bg-[#8D7B68] text-white font-bold py-3 px-8 rounded-xl hover:bg-[#726352] transition shadow-sm">開始專注</button>
-                    <button id="timer-reset-btn" class="bg-[#E3D5C8] text-[#4A3B32] font-medium py-3 px-6 rounded-xl hover:bg-[#d0c2b5] transition">重設</button>
+                <div id="timer-course-field">
+                    <label>科目<select id="timer-course" class="block w-full border rounded p-2"></select></label>
                 </div>
-                <p class="text-xs text-stone-500">完成一個番茄鐘將自動累積您的專注時間！</p>
+                <p id="timer-task" class="text-sm"></p>
+                <div class="flex flex-wrap justify-center gap-2">
+                    <button id="timer-toggle-btn" type="button" class="bg-[#8D7B68] text-white font-bold py-3 px-4 rounded-xl">開始專注</button>
+                    <button id="timer-finish-btn" type="button" class="border py-3 px-4 rounded-xl">結束並儲存</button>
+                    <button id="timer-reset-btn" type="button" class="border py-3 px-4 rounded-xl">重設</button>
+                </div>
                 <p id="timer-save-status" role="status" aria-live="polite" class="text-sm text-stone-600"></p>
-                <button id="timer-save-retry" type="button" hidden class="border rounded px-3 py-2">重新儲存</button>
+                <button id="timer-save-retry" type="button" hidden class="border rounded px-3 py-2">重試同步</button>
             </div>
+            <section class="bg-white p-5 rounded-2xl border border-[#E3D5C8] max-w-2xl mx-auto space-y-3">
+                <h2 class="font-bold text-lg">雲端學習紀錄</h2>
+                <p class="text-sm">舊本機專注累計 <span id="timer-local-minutes">0 分鐘</span></p>
+                <p id="timer-history-status" role="status" class="text-sm"></p>
+                <ul id="timer-history" class="space-y-2"></ul>
+                <button id="timer-history-reload" type="button" class="border rounded px-3 py-2">重新讀取紀錄</button>
+                <button id="timer-history-more" type="button" hidden class="border rounded px-3 py-2">載入更多</button>
+            </section>
         </section>
 
     </main>
