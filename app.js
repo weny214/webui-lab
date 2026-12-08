@@ -3,6 +3,8 @@ import { createNavigation } from './core/navigation.js';
 import { createLocalState } from './core/state.js';
 import { createLocalStorage } from './services/local-storage.js';
 import { createCourseService } from './services/courses.js';
+import { createScheduleService } from './services/schedules.js';
+import { createSchedules } from './features/schedules.js';
 import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
 import { createCourses } from './features/courses.js';
@@ -16,6 +18,7 @@ export function initializeApp({
   client = createSupabaseClient(window.supabase),
   courseService = createCourseService(client),
   todoService = createTodoService(client),
+  scheduleService = createScheduleService(client),
   storage,
   clock = {
     now: Date.now,
@@ -31,10 +34,16 @@ export function initializeApp({
   const local = createLocalState(createLocalStorage(() => storage ?? window.localStorage));
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
+    openSchedule: id => schedules.open(id),
     onChange() {
+      schedules.render();
       todos.renderCourses();
       renderStudyViews();
     }
+  });
+  const schedules = createSchedules({
+    document, service: scheduleService, readCourses: courses.read,
+    confirm: window.confirm.bind(window), onChange: renderStudyViews
   });
   const todos = createTodos({
     document, alert, confirm: window.confirm.bind(window), readLocal: local.read, saveData,
@@ -43,7 +52,8 @@ export function initializeApp({
   });
   const calendar = createCalendar({
     document, clock, alert, readLocal: local.read, saveData, createTodo: todos.create,
-    readTodos: todos.read, openTodo
+    readTodos: todos.read, readCourses: courses.read, readSchedules: schedules.read,
+    readScheduleStatus: schedules.readStatus, openTodo
   });
   const pomodoro = createPomodoro({
     document, clock, alert, getFocusMinutes: () => local.read().focusMinutesTotal, saveData
@@ -101,8 +111,8 @@ export function initializeApp({
     navigation.switchTab('dashboard');
     auth.render(user);
     navigation.setUser(user);
-    const loading = courses.setUser(user);
-    await Promise.all([loading, todos.setUser(user)]);
+    const scheduleLoading = schedules.setUser(user);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading]);
   }
 
   auth.render(null);

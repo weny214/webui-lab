@@ -1,8 +1,9 @@
+import { occursOn, taipeiCalendarDate, weekdays } from '../utils/schedule-dates.js';
 import { escapeHtml } from '../utils/html.js';
 
-export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, openTodo }) {
-  let currentCalendarDate = new Date(clock.now());
-  let currentView = 'month';
+export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, readCourses, readSchedules, readScheduleStatus, openTodo }) {
+  let currentCalendarDate = taipeiCalendarDate(clock.now());
+  let currentView = 'week';
   let modalVersion = 0;
 
   function groupTodosByDate() {
@@ -35,36 +36,39 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     return item;
   }
 
-
   function setCalendarView(view) {
     currentView = view;
+    renderCalendar();
+  }
+
+  function renderViewButtons() {
     ['year', 'month', 'week', 'day'].forEach(v => {
       const btn = document.getElementById(`view-btn-${v}`);
       if (btn) {
-        btn.className = v === view
+        btn.setAttribute('aria-pressed', String(v === currentView));
+        btn.className = v === currentView
           ? 'px-3 py-1.5 rounded-lg text-xs font-bold transition bg-[#8D7B68] text-white'
           : 'px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]';
       }
     });
-    renderCalendar();
   }
 
   function navigateCalendar(direction) {
     if (currentView === 'year') {
-      currentCalendarDate.setFullYear(currentCalendarDate.getFullYear() + direction);
+      currentCalendarDate.setUTCFullYear(currentCalendarDate.getUTCFullYear() + direction);
     } else if (currentView === 'month') {
-      currentCalendarDate.setDate(1);
-      currentCalendarDate.setMonth(currentCalendarDate.getMonth() + direction);
+      currentCalendarDate.setUTCDate(1);
+      currentCalendarDate.setUTCMonth(currentCalendarDate.getUTCMonth() + direction);
     } else if (currentView === 'week') {
-      currentCalendarDate.setDate(currentCalendarDate.getDate() + (direction * 7));
+      currentCalendarDate.setUTCDate(currentCalendarDate.getUTCDate() + (direction * 7));
     } else if (currentView === 'day') {
-      currentCalendarDate.setDate(currentCalendarDate.getDate() + direction);
+      currentCalendarDate.setUTCDate(currentCalendarDate.getUTCDate() + direction);
     }
     renderCalendar();
   }
 
   function setTodayCalendar() {
-    currentCalendarDate = new Date(clock.now());
+    currentCalendarDate = taipeiCalendarDate(clock.now());
     renderCalendar();
   }
 
@@ -73,22 +77,33 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     const titleEl = document.getElementById('calendar-title');
     if (!container || !titleEl) return;
     container.innerHTML = '';
+    renderViewButtons();
+    document.getElementById('calendar-schedule-status').textContent = readScheduleStatus();
+    const courses = new Map(readCourses().map(course => [course.id, course]));
+    const rules = readSchedules();
+    const lessons = date => {
+      const weekday = new Date(date + 'T00:00:00Z').getUTCDay();
+      return rules.flatMap(rule => {
+        const course = courses.get(rule.course_id);
+        return course && occursOn(rule, course, date, weekday) ? [{ rule, course }] : [];
+      }).sort((a, b) => a.rule.start_time.localeCompare(b.rule.start_time));
+    };
 
     const todosByDate = groupTodosByDate();
     if (currentView === 'year') {
-      renderYearView(titleEl, container, todosByDate);
+      renderYearView(titleEl, container, todosByDate, lessons);
     } else if (currentView === 'month') {
-      renderMonthView(titleEl, container, todosByDate);
+      renderMonthView(titleEl, container, todosByDate, lessons);
     } else if (currentView === 'week') {
-      renderWeekView(titleEl, container, todosByDate);
+      renderWeekView(titleEl, container, todosByDate, lessons);
     } else if (currentView === 'day') {
-      renderDayTimeGridView(titleEl, container, todosByDate);
+      renderDayTimeGridView(titleEl, container, todosByDate, lessons);
     }
   }
 
-  function renderYearView(titleEl, container, todosByDate) {
+  function renderYearView(titleEl, container, todosByDate, lessons) {
     const { calendarEvents } = readLocal();
-    const year = currentCalendarDate.getFullYear();
+    const year = currentCalendarDate.getUTCFullYear();
     titleEl.textContent = `${year}年`;
 
     const grid = document.createElement('div');
@@ -113,8 +128,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
         miniGrid.appendChild(dHeader);
       });
 
-      const firstDayIndex = new Date(year, m, 1).getDay();
-      const totalDays = new Date(year, m + 1, 0).getDate();
+      const firstDayIndex = new Date(Date.UTC(year, m, 1)).getUTCDay();
+      const totalDays = new Date(Date.UTC(year, m + 1, 0)).getUTCDate();
 
       for (let i = 0; i < firstDayIndex; i++) {
         miniGrid.appendChild(document.createElement('div'));
@@ -124,14 +139,14 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
         const dayCell = document.createElement('button');
         dayCell.type = 'button';
         dayCell.addEventListener('click', () => {
-          currentCalendarDate = new Date(year, m, d);
+          currentCalendarDate = new Date(Date.UTC(year, m, d));
           setCalendarView('day');
         });
         dayCell.className = 'p-1 rounded text-stone-700';
         dayCell.textContent = d;
 
         const dateStr = `${year}-${String(m + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-        if (todosByDate.has(dateStr) || calendarEvents.some(e => e.date === dateStr)) {
+        if (todosByDate.has(dateStr) || lessons(dateStr).length || calendarEvents.some(e => e.date === dateStr)) {
           dayCell.className += ' bg-[#F5EBE6] font-bold text-[#8D7B68] border border-[#E3D5C8]';
         }
         miniGrid.appendChild(dayCell);
@@ -142,10 +157,10 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     container.appendChild(grid);
   }
 
-  function renderMonthView(titleEl, container, todosByDate) {
+  function renderMonthView(titleEl, container, todosByDate, lessons) {
     const { calendarEvents } = readLocal();
-    const year = currentCalendarDate.getFullYear();
-    const month = currentCalendarDate.getMonth();
+    const year = currentCalendarDate.getUTCFullYear();
+    const month = currentCalendarDate.getUTCMonth();
     titleEl.textContent = `${year}年 ${month + 1}月`;
 
     const wrapper = document.createElement('div');
@@ -160,8 +175,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     grid.id = 'month-grid';
     grid.className = 'grid grid-cols-7 gap-2';
     wrapper.appendChild(grid);
-    const firstDayIndex = new Date(year, month, 1).getDay();
-    const totalDays = new Date(year, month + 1, 0).getDate();
+    const firstDayIndex = new Date(Date.UTC(year, month, 1)).getUTCDay();
+    const totalDays = new Date(Date.UTC(year, month + 1, 0)).getUTCDate();
 
     for (let i = 0; i < firstDayIndex; i++) {
       const empty = document.createElement('div');
@@ -188,6 +203,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
           ? 'p-1 rounded truncate line-through text-stone-500' : 'p-1 rounded truncate bg-[#F5EBE6]'));
       }
 
+      appendLessons(itemsContainer, lessons(dateString));
       calendarEvents.filter(e => e.date === dateString).forEach(e => {
         const badge = document.createElement('div');
         badge.className = 'p-1 rounded truncate text-[10px] bg-[#8D7B68] text-white font-medium';
@@ -200,29 +216,47 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     }
   }
 
-  function renderWeekView(titleEl, container, todosByDate) {
+  function renderWeekView(titleEl, container, todosByDate, lessons) {
     const { calendarEvents } = readLocal();
     const curr = new Date(currentCalendarDate);
-    const startOfWeek = new Date(curr.setDate(curr.getDate() - curr.getDay()));
+    const startOfWeek = new Date(curr.setUTCDate(curr.getUTCDate() - curr.getUTCDay()));
     const endOfWeek = new Date(startOfWeek);
-    endOfWeek.setDate(endOfWeek.getDate() + 6);
+    endOfWeek.setUTCDate(endOfWeek.getUTCDate() + 6);
 
-    titleEl.textContent = `${startOfWeek.getFullYear()}年 ${startOfWeek.getMonth() + 1}月${startOfWeek.getDate()}日 - ${endOfWeek.getMonth() + 1}月${endOfWeek.getDate()}日`;
+    const endYear = startOfWeek.getUTCFullYear() === endOfWeek.getUTCFullYear() ? '' : endOfWeek.getUTCFullYear() + '年 ';
+    titleEl.textContent = `${startOfWeek.getUTCFullYear()}年 ${startOfWeek.getUTCMonth() + 1}月${startOfWeek.getUTCDate()}日 - ${endYear}${endOfWeek.getUTCMonth() + 1}月${endOfWeek.getUTCDate()}日`;
 
     const grid = document.createElement('div');
-    grid.className = 'grid grid-cols-1 md:grid-cols-7 gap-3';
+    grid.className = 'calendar-week-grid';
+    const picker = document.createElement('div');
+    picker.className = 'calendar-week-picker';
+    picker.setAttribute('role', 'group');
+    picker.setAttribute('aria-label', '選擇週內日期');
 
     for (let i = 0; i < 7; i++) {
       const d = new Date(startOfWeek);
-      d.setDate(d.getDate() + i);
-      const dateStr = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+      d.setUTCDate(d.getUTCDate() + i);
+      const dateStr = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+
+      const current = d.getTime() === currentCalendarDate.getTime();
+      const dateButton = document.createElement('button');
+      dateButton.type = 'button';
+      dateButton.textContent = '週' + weekdays[i] + ' ' + (d.getUTCMonth() + 1) + '/' + d.getUTCDate();
+      dateButton.setAttribute('aria-pressed', String(current));
+      dateButton.addEventListener('click', () => {
+        currentCalendarDate = d;
+        renderCalendar();
+        container.querySelectorAll('.calendar-week-picker button')[i]?.focus();
+      });
+      picker.append(dateButton);
 
       const dayCol = document.createElement('div');
-      dayCol.className = 'bg-[#FDFBF7] p-3 rounded-xl border border-[#E3D5C8] shadow-sm min-h-[300px] flex flex-col justify-between';
+      dayCol.className = 'calendar-week-day bg-[#FDFBF7] p-3 rounded-xl border border-[#E3D5C8] shadow-sm';
+      if (current) dayCol.className += ' calendar-week-selected';
 
       const header = document.createElement('div');
       header.className = 'border-b border-[#E3D5C8] pb-2 mb-2 text-center';
-      header.innerHTML = `<span class="text-xs text-stone-500 block">${['週日', '週一', '週二', '週三', '週四', '週五', '週六'][i]}</span><span class="font-bold text-[#4A3B32] text-sm">${d.getMonth() + 1}/${d.getDate()}</span>`;
+      header.innerHTML = `<span class="text-xs text-stone-500 block">${['週日', '週一', '週二', '週三', '週四', '週五', '週六'][i]}</span><span class="font-bold text-[#4A3B32] text-sm">${d.getUTCMonth() + 1}/${d.getUTCDate()}</span>`;
       dayCol.appendChild(header);
 
       const content = document.createElement('div');
@@ -233,6 +267,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
           ? 'p-1.5 rounded line-through text-stone-500' : 'p-1.5 rounded bg-[#F5EBE6]'));
       }
 
+      appendLessons(content, lessons(dateStr));
       calendarEvents.filter(e => e.date === dateStr).forEach(e => {
         const b = document.createElement('div');
         b.className = 'p-1.5 rounded bg-[#8D7B68] text-white font-medium';
@@ -243,16 +278,16 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       dayCol.appendChild(content);
       grid.appendChild(dayCol);
     }
-    container.appendChild(grid);
+    container.append(picker, grid);
   }
 
-  function renderDayTimeGridView(titleEl, container, todosByDate) {
+  function renderDayTimeGridView(titleEl, container, todosByDate, lessons) {
     const { calendarEvents } = readLocal();
-    const year = currentCalendarDate.getFullYear();
-    const month = currentCalendarDate.getMonth();
-    const day = currentCalendarDate.getDate();
+    const year = currentCalendarDate.getUTCFullYear();
+    const month = currentCalendarDate.getUTCMonth();
+    const day = currentCalendarDate.getUTCDate();
 
-    titleEl.textContent = `${year}年 ${month + 1}月 ${day}日 (${['週日', '週一', '週二', '週三', '週四', '週五', '週六'][currentCalendarDate.getDay()]})`;
+    titleEl.textContent = `${year}年 ${month + 1}月 ${day}日 (${['週日', '週一', '週二', '週三', '週四', '週五', '週六'][currentCalendarDate.getUTCDay()]})`;
     const dateStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
 
     const todoSection = document.createElement('section');
@@ -274,6 +309,14 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       todoSection.appendChild(empty);
     }
     container.appendChild(todoSection);
+    const classes = lessons(dateStr);
+    if (classes.length) {
+      const section = document.createElement('section');
+      section.className = 'space-y-2 mb-4 text-sm';
+      section.setAttribute('aria-label', '當日課堂');
+      appendLessons(section, classes);
+      container.append(section);
+    }
 
     const timeGridWrapper = document.createElement('div');
     timeGridWrapper.className = 'bg-[#FDFBF7] rounded-xl border border-[#E3D5C8] shadow-sm overflow-y-auto max-h-[600px] relative';
@@ -309,6 +352,23 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     `;
 
     container.appendChild(timeGridWrapper);
+  }
+
+  function appendLessons(container, lessons) {
+    for (const { rule, course } of lessons) {
+      const item = document.createElement('div');
+      item.className = 'calendar-lesson rounded p-1.5 bg-[#F5EBE6]';
+      item.style.borderInlineStart = '3px solid ' + course.color;
+      const time = document.createElement('div');
+      time.textContent = rule.start_time.slice(0, 5) + '–' + rule.end_time.slice(0, 5);
+      const name = document.createElement('strong');
+      name.textContent = course.name;
+      const details = document.createElement('div');
+      details.textContent = [rule.teacher ?? course.teacher, rule.classroom ?? course.classroom]
+        .filter(Boolean).join(' · ');
+      item.append(time, name, details);
+      container.append(item);
+    }
   }
 
   function updateEventFields() {
@@ -379,7 +439,7 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     closeEventModal();
     alert(
       type === 'course'
-        ? '本機課程行程已新增。雲端課程請在課程管理建立；排程連動尚未完成。'
+        ? '本機課程行程已新增。每週時段請在課程管理設定。'
         : '本機項目已新增。'
     );
   }
@@ -404,6 +464,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
 
   function clear() {
     closeEventModal();
+    currentCalendarDate = taipeiCalendarDate(clock.now());
+    currentView = 'week';
     container.replaceChildren();
   }
 

@@ -1,4 +1,4 @@
-export function createCourses({ document, courseService, confirm, onChange }) {
+export function createCourses({ document, courseService, confirm, openSchedule, onChange }) {
   const status = document.getElementById('course-status');
   let courses = [];
   let currentUser = null;
@@ -98,17 +98,18 @@ export function createCourses({ document, courseService, confirm, onChange }) {
     nameInput?.focus();
   }
 
-  async function deleteCourse(id) {
+  async function archiveCourse(id) {
     if (
       !currentUser ||
       courseBusy ||
-      !confirm('將課程標記為已刪除並保留歷史資料。本階段本機行程尚未建立課程關聯，不會自動刪除。確定繼續？')
+      !confirm('確定封存課程？行事曆會保留已開始的課堂，既有作業也會保留。')
     ) {
       return;
     }
 
     await runCourseMutation(async (epoch) => {
-      const row = await courseService.update(id, { deleted_at: new Date().toISOString() });
+      // PostgreSQL interprets 'now'; the archive trigger preserves any prior timestamp.
+      const row = await courseService.update(id, { deleted_at: 'now' });
       if (epoch !== authEpoch) return;
 
       courses = courses.map((c) => (c.id === id ? row : c));
@@ -116,7 +117,7 @@ export function createCourses({ document, courseService, confirm, onChange }) {
         resetCourseForm();
       }
       refreshCourses();
-      status.textContent = '課程已標記為刪除。';
+      status.textContent = '課程已封存。';
     });
   }
 
@@ -139,7 +140,8 @@ export function createCourses({ document, courseService, confirm, onChange }) {
 
     for (const [label, action] of [
       ['編輯', editCourse],
-      ['刪除', deleteCourse],
+      ['封存課程', archiveCourse],
+      ['每週時段', openSchedule],
     ]) {
       const button = document.createElement('button');
       button.type = 'button';
