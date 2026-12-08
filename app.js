@@ -4,6 +4,8 @@ import { createLocalState } from './core/state.js';
 import { createLocalStorage } from './services/local-storage.js';
 import { createCourseService } from './services/courses.js';
 import { createScheduleService } from './services/schedules.js';
+import { createScheduleExceptionService } from './services/schedule-exceptions.js';
+import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
 import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
@@ -19,6 +21,7 @@ export function initializeApp({
   courseService = createCourseService(client),
   todoService = createTodoService(client),
   scheduleService = createScheduleService(client),
+  exceptionService = createScheduleExceptionService(client),
   storage,
   clock = {
     now: Date.now,
@@ -42,8 +45,22 @@ export function initializeApp({
     }
   });
   const schedules = createSchedules({
-    document, service: scheduleService, readCourses: courses.read,
+    document, service: scheduleService, exceptionService, readCourses: courses.read,
+    readExceptions: () => exceptions.read(),
+    replaceExceptions: (id, rows) => exceptions.replaceForSeries(id, rows),
     confirm: window.confirm.bind(window), onChange: renderStudyViews
+  });
+  const exceptions = createScheduleExceptions({
+    document, service: exceptionService, scheduleService, readCourses: courses.read,
+    confirm: window.confirm.bind(window),
+    onChange() {
+      schedules.render();
+      renderStudyViews();
+    },
+    editSeries(rule) {
+      navigation.switchTab('courses');
+      schedules.open(rule.course_id, rule.id);
+    }
   });
   const todos = createTodos({
     document, alert, confirm: window.confirm.bind(window), readLocal: local.read, saveData,
@@ -53,7 +70,8 @@ export function initializeApp({
   const calendar = createCalendar({
     document, clock, alert, readLocal: local.read, saveData, createTodo: todos.create,
     readTodos: todos.read, readCourses: courses.read, readSchedules: schedules.read,
-    readScheduleStatus: schedules.readStatus, openTodo
+    readScheduleStatus: schedules.readStatus, readExceptions: exceptions.read,
+    openLesson: exceptions.open, openTodo
   });
   const pomodoro = createPomodoro({
     document, clock, alert, getFocusMinutes: () => local.read().focusMinutesTotal, saveData
@@ -112,7 +130,8 @@ export function initializeApp({
     auth.render(user);
     navigation.setUser(user);
     const scheduleLoading = schedules.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading]);
+    const exceptionLoading = exceptions.setUser(user);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading]);
   }
 
   auth.render(null);

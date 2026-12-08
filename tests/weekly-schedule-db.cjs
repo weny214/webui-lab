@@ -85,9 +85,62 @@ async function verifyMigrations(upgrade) {
     assert.equal(table.relrowsecurity, true);
     console.log(upgrade ? 'PASS: 004 → 005 preserves data, enforces owner links, and archives with stable database time'
       : 'PASS: empty database applies 001 → 005 in order');
+    if (upgrade) await verifyExceptions(db, apply);
+    else {
+      await apply('006_course_schedule_exceptions.sql');
+      assert.deepEqual((await db.query('select * from course_schedule_exceptions')).rows, []);
+      console.log('PASS: empty database applies 001 → 006 in order');
+    }
+
   } finally {
     await db.close();
   }
+}
+
+async function verifyExceptions(db, apply) {
+  const other = 'b0000000-0000-0000-0000-000000000002';
+  const useAccount = id => db.exec(`reset role; set request.jwt.claim.sub = '${id}'; set role authenticated;`);
+  await useAccount(account);
+  const { rows: [course] } = await db.query(
+    "insert into courses (user_id, name) values ($1, '每週課程') returning id", [account]);
+  const { rows: [slot] } = await db.query(`
+    insert into course_schedules (user_id, course_id, weekday, start_time, end_time, starts_on, ends_on)
+    values ($1, $2, 2, '09:00', '10:00', '2026-12-08', '2026-12-22') returning *
+  `, [account, course.id]);
+  await db.exec('reset role;');
+  await apply('006_course_schedule_exceptions.sql');
+  assert.deepEqual((await db.query('select * from course_schedules')).rows, [slot]);
+
+  const cancel = (owner, date) => db.query(`
+    insert into course_schedule_exceptions (user_id, schedule_id, original_date, cancelled)
+    values ($1, $2, $3, true) returning *
+  `, [owner, slot.id, date]);
+  await useAccount(account);
+  await assert.rejects(cancel(account, '2026-12-09'), { code: '42501' });
+  await assert.rejects(cancel(account, '2026-12-01'), { code: '42501' });
+  await assert.rejects(db.query(`
+    insert into course_schedule_exceptions (user_id, schedule_id, original_date, cancelled, moved_date)
+    values ($1, $2, '2026-12-08', false, '2026-12-18')
+  `, [account, slot.id]), { code: '23514' });
+  await cancel(account, '2026-12-08');
+  await assert.rejects(cancel(account, '2026-12-08'), { code: '23505' });
+  await useAccount(other);
+  assert.deepEqual((await db.query('select * from course_schedule_exceptions')).rows, []);
+  await assert.rejects(cancel(other, '2026-12-15'), { code: '42501' });
+  assert.equal((await db.query('delete from course_schedule_exceptions')).affectedRows, 0);
+  await db.exec('reset role;');
+  await assert.rejects(cancel(other, '2026-12-15'), {
+    code: '23503', constraint: 'course_schedule_exceptions_owner_schedule_fk'
+  });
+  await useAccount(account);
+  assert.equal((await db.query('update courses set deleted_at = now() where id = $1', [course.id])).affectedRows, 1);
+  assert.equal((await db.query('select * from course_schedule_exceptions')).rows.length, 1);
+  assert.equal((await db.query('delete from course_schedule_exceptions')).affectedRows, 0);
+  await assert.rejects(cancel(account, '2026-12-15'), { code: '42501' });
+  await db.exec('reset role;');
+  await db.query('delete from course_schedules where id = $1', [slot.id]);
+  assert.deepEqual((await db.query('select * from course_schedule_exceptions')).rows, []);
+  console.log('PASS: 005 → 006 retains existing rules and enforces date, uniqueness, owner, archive and cascade rules');
 }
 
 (async () => {

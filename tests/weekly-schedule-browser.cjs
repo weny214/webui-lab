@@ -37,8 +37,10 @@ async function main() {
     browsers.push(browser);
     const page = await browser.newPage({ viewport, timezoneId });
     const errors = [];
+    page.confirmations = [];
     page.on('pageerror', error => errors.push(error.message));
     page.on('dialog', async dialog => {
+      if (dialog.type() === 'confirm') page.confirmations.push(dialog.message());
       if (dialog.type() === 'confirm' && dialog.message().includes('撞課') && !page.acceptOverlap) {
         await dialog.dismiss();
       } else {
@@ -216,6 +218,235 @@ async function main() {
     }
     assert.equal((await dataApi(rulesApi)).status, 401);
 
+    // Exercise single-occurrence operations on the same real Supabase accounts.
+    await click('calendar-today');
+    await lessons.filter({ hasText: 'A101' }).click();
+    await click('exception-edit-series');
+    assert.equal(await page.locator('#schedule-start_time').inputValue(), '09:00');
+    assert.equal(await page.locator('#schedule-submit').innerText(), '儲存時段');
+    await click('nav-calendar');
+    await lessons.filter({ hasText: 'A101' }).click();
+    await click('exception-edit-once');
+    await fill('exception-date', '2026-12-18');
+    await fill('exception-start', '14:00');
+    await fill('exception-end', '15:00');
+    await fill('exception-classroom', '單次教室 E301');
+    await click('exception-submit');
+    await page.getByText('這堂課已更新。', { exact: true }).waitFor();
+    assert.equal(await lessons.filter({ hasText: 'A101' }).count(), 0);
+    const moved = lessons.filter({ hasText: '單次教室 E301' });
+    await click('calendar-next');
+    assert.equal(await moved.count(), 1);
+    assert.equal(await page.locator('.calendar-week-day').filter({ hasText: '12/18' }).locator(moved).count(), 1);
+    assert.match(await moved.innerText(), /14:00–15:00/);
+    assert.equal(await lessons.filter({ hasText: 'A101' }).count(), 1);
+    await page.reload();
+    await page.locator('#account-panel').waitFor({ state: 'visible' });
+    await click('nav-calendar');
+    await lessons.filter({ hasText: 'B205' }).waitFor();
+    await page.locator('#calendar-exception-status').waitFor({ state: 'hidden' });
+    assert.equal(await lessons.filter({ hasText: 'A101' }).count(), 0);
+    await click('calendar-next');
+    await moved.waitFor();
+    assert.equal(await moved.count(), 1);
+
+    const exceptionsApi = '/rest/v1/course_schedule_exceptions';
+    const { body: [exception] } = await dataApi(exceptionsApi, { token });
+    assert.equal(exception.schedule_id, id);
+    assert.equal(exception.original_date, '2026-12-08');
+    assert.equal(exception.moved_date, '2026-12-18');
+    assert.deepEqual((await dataApi(exceptionsApi, { token: tokenB })).body, []);
+    const key = '?schedule_id=eq.' + id + '&original_date=eq.2026-12-08';
+    assert.deepEqual((await dataApi(exceptionsApi + key, {
+      token: tokenB, method: 'PATCH', body: { classroom: '跨帳號' }
+    })).body, []);
+    assert.deepEqual((await dataApi(exceptionsApi + key, { token: tokenB, method: 'DELETE' })).body, []);
+    assert.equal((await dataApi(exceptionsApi, {
+      token: tokenB, method: 'POST', body: { ...exception, user_id: loginB.body.user.id }
+    })).status, 403);
+    assert.equal((await dataApi(exceptionsApi, {
+      token, method: 'POST', body: { ...exception, original_date: '2026-12-09' }
+    })).status, 403);
+
+    await moved.click();
+    await click('exception-edit-once');
+    await click('exception-cancel-class');
+    await page.getByText('這堂課已取消。', { exact: true }).waitFor();
+    assert.equal(await moved.count(), 0);
+    await click('calendar-prev');
+    const cancelled = page.locator('.calendar-cancelled').filter({ hasText: '已停課' });
+    await cancelled.waitFor();
+    assert.equal(await lessons.filter({ hasText: 'A101' }).count(), 0);
+    await page.reload();
+    await page.locator('#account-panel').waitFor({ state: 'visible' });
+    await click('nav-calendar');
+    await cancelled.click();
+    await click('exception-edit-once');
+    await click('exception-restore');
+    await page.getByText('這堂課已恢復原課表。', { exact: true }).waitFor();
+    assert.equal(await cancelled.count(), 0);
+    assert.equal(await lessons.filter({ hasText: 'A101' }).count(), 1);
+    assert.deepEqual((await dataApi(exceptionsApi, { token })).body, []);
+    assert.deepEqual((await dataApi(tasks, { token })).body[0], after);
+
+    const seriesName = '單次例外驗收';
+    const managedCourse = await dataApi('/rest/v1/courses', {
+      token, method: 'POST', body: { user_id: login.body.user.id, name: seriesName }
+    });
+    assert.equal(managedCourse.status, 201);
+    const managedId = managedCourse.body[0].id;
+    const managedRule = await dataApi(rulesApi, {
+      token, method: 'POST', body: { ...sameSlot, course_id: managedId, start_time: '11:00', end_time: '12:00', ends_on: '2026-12-29' }
+    });
+    assert.equal(managedRule.status, 201);
+    const seriesId = managedRule.body[0].id;
+    const seriesFilter = '?schedule_id=eq.' + seriesId;
+    const originalMove = '2026-12-08';
+    const originalCancel = '2026-12-15';
+    const managementList = page.locator('#schedule-exception-list li');
+    const singleLessons = lessons.filter({ hasText: seriesName });
+    async function seedException(fields) {
+      const result = await dataApi(exceptionsApi, {
+        token, method: 'POST',
+        body: { ...fields, user_id: login.body.user.id, schedule_id: seriesId }
+      });
+      assert.equal(result.status, 201);
+    }
+    async function readSeriesExceptions() {
+      const result = await dataApi(exceptionsApi + seriesFilter, { token });
+      assert.equal(result.status, 200);
+      return result.body;
+    }
+    async function reloadDayCalendar() {
+      await page.clock.setFixedTime(new Date());
+      await page.reload();
+      await page.locator('#account-panel').waitFor({ state: 'visible' });
+      await page.getByText('課程已從雲端載入。', { exact: true }).waitFor();
+      await click('nav-calendar');
+      await page.locator('#calendar-schedule-status').waitFor({ state: 'hidden' });
+      await page.locator('#calendar-exception-status').waitFor({ state: 'hidden' });
+      await click('view-btn-day');
+    }
+    async function showDate(date) {
+      await page.clock.setFixedTime(new Date(date + 'T04:00:00Z'));
+      await click('calendar-today');
+    }
+    async function fillMove(date, start, end) {
+      await fill('exception-date', date);
+      await fill('exception-start', start);
+      await fill('exception-end', end);
+    }
+    function prompts() { return page.confirmations.length; }
+    function lastPrompt() { return page.confirmations.at(-1); }
+
+    await seedException({
+      original_date: originalMove, cancelled: false, moved_date: '2026-12-18',
+      start_time: '14:00', end_time: '15:00', classroom: 'E301'
+    });
+    await seedException({ original_date: '2026-12-29', cancelled: false, moved_date: '2026-12-18',
+      start_time: '15:00', end_time: '16:00', classroom: '另一堂已移入' });
+    await reloadDayCalendar();
+    await showDate('2026-12-18');
+    await singleLessons.filter({ hasText: 'E301' }).click();
+    await page.clock.setFixedTime(new Date());
+    await click('exception-edit-once');
+    const beforeMovedCollision = prompts();
+    page.acceptOverlap = false;
+    await fillMove('2026-12-18', '15:30', '16:30');
+    await click('exception-submit');
+    await page.locator('#exception-status').getByText('已取消儲存，輸入已保留。').waitFor();
+    assert.equal(prompts(), beforeMovedCollision + 1);
+    assert.match(lastPrompt(), /單次例外驗收.*撞課/);
+
+    await fillMove(originalCancel, '11:00', '12:00');
+    await click('exception-submit');
+    await page.locator('#exception-status').getByText('已取消儲存，輸入已保留。').waitFor();
+    assert.equal(prompts(), beforeMovedCollision + 2);
+    assert.equal((await readSeriesExceptions()).find(row => row.original_date === originalMove).moved_date, '2026-12-18');
+    page.acceptOverlap = true;
+    await click('exception-submit');
+    await page.locator('#exception-dialog').waitFor({ state: 'hidden' });
+    assert.equal(prompts(), beforeMovedCollision + 3);
+    const savedMoves = await readSeriesExceptions();
+    assert.equal(savedMoves.filter(row => row.original_date === originalMove).length, 1);
+    assert.equal(savedMoves.find(row => row.original_date === originalMove).moved_date, originalCancel);
+    await showDate(originalCancel);
+    assert.equal(await singleLessons.count(), 2);
+
+    // Add a cancellation from another session after this page loaded its lesson data.
+    await seedException({ original_date: originalCancel, cancelled: true });
+    await singleLessons.filter({ hasText: 'E301' }).click();
+    await page.clock.setFixedTime(new Date());
+    await click('exception-edit-once');
+    page.acceptOverlap = false;
+    const beforeCancelled = prompts();
+    await click('exception-submit');
+    await page.locator('#exception-dialog').waitFor({ state: 'hidden' });
+    assert.equal(prompts(), beforeCancelled);
+    assert.equal(await singleLessons.count(), 1);
+
+    // The regular 11:00–12:00 class at the destination only touches this move.
+    await singleLessons.filter({ hasText: 'E301' }).click();
+    await click('exception-edit-once');
+    await fillMove('2026-12-22', '12:00', '13:00');
+    const beforeAdjacent = prompts();
+    await click('exception-submit');
+    await page.locator('#exception-dialog').waitFor({ state: 'hidden' });
+    assert.equal(prompts(), beforeAdjacent);
+    await showDate('2026-12-22');
+    assert.equal(await singleLessons.count(), 2);
+
+    async function openManagement() {
+      await page.clock.setFixedTime(new Date());
+      await click('nav-courses');
+      await page.locator('#course-list-container article').filter({ hasText: seriesName })
+        .getByRole('button', { name: '每週時段' }).click();
+      await page.locator('#schedule-list').getByRole('button', { name: '編輯時段' }).click();
+      await page.locator('#schedule-exceptions-title').waitFor();
+    }
+    async function saveManagement(fields, promptText) {
+      for (const [field, value] of Object.entries(fields)) {
+        if (field === 'weekday') await page.locator('#schedule-weekday').selectOption(value);
+        else await fill('schedule-' + field, value);
+      }
+      const count = prompts();
+      await click('schedule-submit');
+      await page.locator('#schedule-exceptions').waitFor({ state: 'hidden' });
+      assert.equal(prompts(), count + 1);
+      assert.match(lastPrompt(), promptText);
+    }
+
+    await openManagement();
+    assert.equal(await managementList.filter({ hasText: '生效中' }).count(), 3);
+    await saveManagement({ weekday: '3' }, /3 筆單次例外將暫時失效，0 筆將重新生效/);
+    await openManagement();
+    assert.equal(await managementList.filter({ hasText: '暫時失效' }).count(), 3);
+    await saveManagement({ weekday: '2' }, /0 筆單次例外將暫時失效，3 筆將重新生效/);
+    await openManagement();
+    await saveManagement({ starts_on: '2026-12-15', ends_on: '2026-12-22' }, /2 筆單次例外將暫時失效，0 筆將重新生效/);
+    await openManagement();
+    const inactiveMove = managementList.filter({ hasText: originalMove });
+    assert.match(await inactiveMove.innerText(), /調課至 2026-12-22.*暫時失效/s);
+    assert.match(await managementList.filter({ hasText: originalCancel }).innerText(), /停課.*生效中/s);
+    await inactiveMove.getByRole('button', { name: '移除此例外' }).click();
+    await inactiveMove.waitFor({ state: 'detached' });
+    assert.match(lastPrompt(), /永久移除原上課日期 2026-12-08/);
+    await saveManagement({ starts_on: '2026-12-08', ends_on: '2026-12-29' }, /0 筆單次例外將暫時失效，1 筆將重新生效/);
+    assert.ok(!(await readSeriesExceptions()).some(row => row.original_date === originalMove));
+    await click('nav-calendar');
+    await showDate(originalMove);
+    assert.match(await singleLessons.innerText(), /11:00–12:00/);
+
+    await openManagement();
+    await saveManagement({ ends_on: '2026-12-22' }, /1 筆單次例外將暫時失效，0 筆將重新生效/);
+    await page.locator('#schedule-list').getByRole('button', { name: '移除時段' }).click();
+    await page.getByText('已移除時段。', { exact: true }).waitFor();
+    assert.match(lastPrompt(), /永久刪除 2 筆單次例外（包含失效例外）/);
+    assert.deepEqual(await readSeriesExceptions(), []);
+
+    await click('nav-calendar');
+    await click('view-btn-week');
+
     const { taipeiCalendarDate } = await import('../utils/schedule-dates.js');
     const day = 86400000;
     const now = Date.now();
@@ -261,7 +492,7 @@ async function main() {
     assert.deepEqual(archived.body, []);
 
     assert.deepEqual([...a.errors, ...stale.errors, ...mobile.errors, ...b.errors], []);
-    console.log('Isolated Supabase + desktop/mobile/subpath weekly schedule checks passed.');
+    console.log('Isolated Supabase + 2A weekly schedule and 2B single-occurrence browser checks passed.');
   } finally {
     await Promise.all(browsers.map(browser => browser.close()));
   }

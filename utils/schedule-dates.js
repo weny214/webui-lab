@@ -14,15 +14,26 @@ export function taipeiCalendarDate(instant) {
   return new Date(taipeiTimestamp(instant).slice(0, 10) + 'T00:00:00Z');
 }
 
+export function matchesRule(rule, date, weekday = new Date(date + 'T00:00:00Z').getUTCDay()) {
+  return rule.weekday === weekday && date >= rule.starts_on && date <= rule.ends_on;
+}
+
+export function beforeArchive(course, date, startTime) {
+  return !course.deleted_at || date + ' ' + startTime.slice(0, 5) + ':00' <=
+    taipeiTimestamp(new Date(course.deleted_at));
+}
+
 export function occursOn(rule, course, date, weekday) {
-  return rule.weekday === weekday && date >= rule.starts_on && date <= rule.ends_on &&
-    (!course.deleted_at || date + ' ' + rule.start_time.slice(0, 5) + ':00' <=
-      taipeiTimestamp(new Date(course.deleted_at)));
+  return matchesRule(rule, date, weekday) && beforeArchive(course, date, rule.start_time);
+}
+
+export function timesOverlap(start, end, otherStart, otherEnd) {
+  return start.slice(0, 5) < otherEnd.slice(0, 5) && otherStart.slice(0, 5) < end.slice(0, 5);
 }
 
 export function overlaps(left, right, course) {
-  if (left.weekday !== right.weekday || left.start_time.slice(0, 5) >= right.end_time.slice(0, 5) ||
-      right.start_time.slice(0, 5) >= left.end_time.slice(0, 5)) return false;
+  if (left.weekday !== right.weekday ||
+      !timesOverlap(left.start_time, left.end_time, right.start_time, right.end_time)) return false;
   const start = left.starts_on > right.starts_on ? left.starts_on : right.starts_on;
   const first = new Date(start + 'T00:00:00Z');
   first.setUTCDate(first.getUTCDate() + (left.weekday - first.getUTCDay() + 7) % 7);
