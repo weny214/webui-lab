@@ -161,6 +161,35 @@
                 <h2 class="text-xl font-bold text-[#4A3B32] mb-4">課程列表</h2>
                 <div id="course-list-container" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
             </div>
+            <section id="schedule-panel" hidden class="bg-white p-4 sm:p-6 border border-[#E3D5C8] rounded-xl space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <h2 id="schedule-title" tabindex="-1" class="text-lg font-bold">每週時段</h2>
+                    <button id="schedule-close" type="button" class="border rounded px-3 py-1">關閉時段管理</button>
+                </div>
+                <ul id="schedule-list" class="space-y-2"></ul>
+                <form id="schedule-form">
+                    <fieldset id="schedule-fields" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+                        <label>星期<select id="schedule-weekday" class="border rounded p-2 w-full">
+                            <option value="1">週一</option><option value="2">週二</option><option value="3">週三</option>
+                            <option value="4">週四</option><option value="5">週五</option><option value="6">週六</option>
+                            <option value="0">週日</option>
+                        </select></label>
+                        <label>開始時間<input id="schedule-start_time" type="time" required class="border rounded p-2 w-full"></label>
+                        <label>結束時間<input id="schedule-end_time" type="time" required class="border rounded p-2 w-full"></label>
+                        <label>生效起日<input id="schedule-starts_on" type="date" required class="border rounded p-2 w-full"></label>
+                        <label>生效迄日<input id="schedule-ends_on" type="date" required class="border rounded p-2 w-full"></label>
+                        <label>教師覆寫<input id="schedule-teacher" maxlength="100" class="border rounded p-2 w-full"></label>
+                        <label>教室覆寫<input id="schedule-classroom" maxlength="100" class="border rounded p-2 w-full"></label>
+                        <div class="flex flex-wrap items-end gap-2">
+                            <button id="schedule-submit" type="submit" class="bg-[#8D7B68] text-white rounded px-3 py-2">新增時段</button>
+                            <button id="schedule-cancel" type="button" hidden class="border rounded px-3 py-2">取消編輯</button>
+                        </div>
+                    </fieldset>
+                </form>
+                <p class="text-sm">時間採台灣時間。教師與教室留空時沿用課程設定。</p>
+                <p id="schedule-status" role="status"></p>
+                <button id="schedule-reload" type="button" class="border rounded px-3 py-1">重新讀取雲端課表</button>
+            </section>
         </section>
 
         <!-- TAB 3: 待辦事項 (Todos) -->
@@ -207,23 +236,24 @@
                 <!-- 頂部導航與檢視切換列 -->
                 <div class="flex flex-col md:flex-row justify-between items-center gap-4 border-b border-[#E3D5C8] pb-4">
                     <div class="flex items-center space-x-4">
-                        <h2 id="calendar-title" class="text-xl font-bold text-[#4A3B32]">2026年 10月</h2>
+                        <h2 id="calendar-title" class="text-xl font-bold text-[#4A3B32]">行事曆</h2>
                         <div class="space-x-1">
-                            <button id="calendar-prev" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-left"></i></button>
+                            <button id="calendar-prev" type="button" aria-label="上一段日期" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-left"></i></button>
                             <button id="calendar-today" class="px-3 py-1.5 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm font-medium">今天</button>
-                            <button id="calendar-next" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-right"></i></button>
+                            <button id="calendar-next" type="button" aria-label="下一段日期" class="p-2 bg-[#F5EBE6] text-[#4A3B32] rounded-lg hover:bg-[#E3D5C8] transition text-sm"><i class="fa-solid fa-chevron-right"></i></button>
                         </div>
                     </div>
 
                     <div class="flex bg-[#F5EBE6] p-1 rounded-xl">
                         <button id="view-btn-year" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">年</button>
-                        <button id="view-btn-month" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-[#8D7B68] text-white">月</button>
-                        <button id="view-btn-week" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">週</button>
+                        <button id="view-btn-month" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">月</button>
+                        <button id="view-btn-week" class="px-3 py-1.5 rounded-lg text-xs font-bold transition bg-[#8D7B68] text-white">週</button>
                         <button id="view-btn-day" class="px-3 py-1.5 rounded-lg text-xs font-bold transition text-[#4A3B32]">日</button>
                     </div>
                 </div>
 
                 <!-- 內容檢視區塊 -->
+                <p id="calendar-schedule-status" role="status" class="text-sm"></p>
                 <div id="calendar-view-container"></div>
 
             </div>

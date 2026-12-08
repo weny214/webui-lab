@@ -5,12 +5,12 @@
 ## 本批範圍與真實進度
 
 - 新增 Supabase Email／密碼註冊、登入、登出。
-- 課程雲端新增、編輯、軟刪除：名稱、顏色、教師、教室。
+- 課程可在雲端新增、編輯與封存。每門課可設定多組每週時段，並在行事曆查看。
 - 以 PostgreSQL grants + RLS 隔離帳號資料。
 - 新待辦寫入 Supabase，可選科目、計畫日、截止日和預估分鐘。一般行程與番茄鐘仍按帳號存於本機。
-- 重複排程、單次例外、課程排程連動、自訂番茄鐘與各科統計為下一階段。
+- 單次調課、停課、自訂番茄鐘與各科統計留待後續階段。
 - LINE 僅為規劃。
-- 舊本機待辦標示「本機」，仍可勾選及刪除，保留原儲存鍵 `studyhub_local_<user-id>`。匯入留待 1B。
+- 舊本機待辦標示「本機」，仍可勾選及刪除，保留原儲存鍵 `studyhub_local_<user-id>`。可從待辦頁預覽並匯入。
 - 本機寫入成功後才更新清單與清空表單，失敗保留輸入與原資料。
 - 日檢視顯示當日待辦；每日／每週新增選項暫停使用，舊資料保留。
 - 番茄鐘依截止時間計算，暫停不扣時間；專注分鐘儲存失敗時可重試。未儲存分鐘在重新整理或登出後會遺失，執行中的倒數仍不跨重新整理保存。
@@ -31,7 +31,9 @@ Navbar／Sidebar 的行為、鍵盤操作與驗證範圍見 [導覽改善紀錄]
 
 ## 1. Supabase 必要設定
 
-### 1A 資料庫部署判斷
+### 1A 歷史升級路徑
+
+以下是升級到 003 的歷史說明。部署目前版本請依下方 2A 步驟。
 
 先在本機或獨立測試專案演練。正式部署前比對 migration 紀錄與實際 schema，可用 `select to_regclass('public.todos');` 確認 `public.todos` 是否存在。同時確認 `public.courses` 符合 [001_courses.sql](supabase/migrations/001_courses.sql)。比對待辦表時應包含欄位型別、可空性、預設值、constraints、索引、grants、RLS policies 和 triggers。
 
@@ -55,6 +57,51 @@ Navbar／Sidebar 的行為、鍵盤操作與驗證範圍見 [導覽改善紀錄]
 **寄信限制**：Supabase 預設寄信服務只寄給專案團隊成員信箱，且有嚴格速率限制。先用團隊帳號信箱測試註冊；對外開放註冊前需要自訂 SMTP。不要為了寄驗證信而把一般使用者加入管理團隊。
 
 `config/supabase.js` 包含公開 Project URL 與 publishable key。資料庫密碼、secret／service_role key 不可放在前端或 repo。
+
+### 2A 資料庫部署
+
+| 隔離專案狀態 | 套用順序 |
+| --- | --- |
+| 新建 Supabase，尚無 Study Hub 資料表 | 依序套用 `001_courses.sql`、`002_todos.sql`、`003_task_planning.sql`、`004_import_local_todos.sql`、`005_weekly_course_schedule.sql` |
+| 已套用 001–004 | 只套用 [005_weekly_course_schedule.sql](supabase/migrations/005_weekly_course_schedule.sql)，保留原有課程、待辦與匯入資料 |
+| migration 紀錄與實際結構有差異 | 先核對實際結構與紀錄，再在隔離環境演練向前升級 |
+
+在 Supabase SQL Editor 依上表執行，或在 repo 根目錄用 `psql`。先把 `STUDYHUB_ISOLATED_DB_URL` 設成隔離專案的資料庫連線字串，連線字串只留在本機環境變數。
+
+```bash
+# 空白隔離專案
+for migration in supabase/migrations/00{1,2,3,4,5}_*.sql; do
+  psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 -f "$migration" || exit 1
+done
+```
+
+改用已套用 004 的隔離專案時，在套用 005 前後可分別用同一查詢擷取課程與待辦快照。快照應用於測試資料，並留在暫存目錄。
+
+```bash
+studyhub_snapshot_dir="$(mktemp -d)"
+studyhub_snapshot_sql='select to_jsonb(c) from public.courses c order by id;
+select to_jsonb(t) from public.todos t order by id;'
+psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 -Atc "$studyhub_snapshot_sql" \
+  > "$studyhub_snapshot_dir/before.jsonl"
+psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 \
+  -f supabase/migrations/005_weekly_course_schedule.sql
+psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 -Atc "$studyhub_snapshot_sql" \
+  > "$studyhub_snapshot_dir/after.jsonl"
+cmp "$studyhub_snapshot_dir/before.jsonl" "$studyhub_snapshot_dir/after.jsonl"
+```
+
+初次隔離驗收曾先裝 001–003 和 005。當時課表可載入，但目前的待辦查詢也會讀取 004 新增的 `todos.legacy_source_id`。當時直接在測試庫執行 repo 的 `004_import_local_todos.sql` 補齊基準。提交前已用空白庫重驗標準順序 001–005，並在另一個已有資料的 004 隔離庫只套用 005。
+
+005 建立 `public.course_schedules` 和同帳號課程外鍵，加入以資料庫時間記錄首次封存的 trigger，並在交易提交時通知 Data API 重新載入結構快取。已封存課程的原時間由 trigger 保留。此分支的 005 尚未正式發布，部署時請使用工作區所附的最新版。
+
+如畫面仍顯示資料表無法存取，先確認前端指向預期專案，再用下列 SQL 確認表是否存在。回傳 `NULL` 時請先核對 migration 紀錄。已存在時可重載 Data API 快取，再點「重新讀取雲端課表」。
+
+```sql
+select to_regclass('public.course_schedules');
+notify pgrst, 'reload schema';
+```
+
+正式發布順序為先在隔離環境完成第 5、6 節驗收，審查後套用正式資料庫的 migration，再發布前端。隔離驗收時使用隔離專案的 URL 和公開金鑰。
 
 ## 2. 本機執行
 
@@ -81,9 +128,10 @@ python -m http.server 7777
 | `config/supabase.js` | 使用 CDN 提供的 SDK 建立 Supabase client |
 | `core/navigation.js` | 切頁、手機抽屜、帳號選單與鍵盤焦點 |
 | `core/state.js` | 保存目前帳號的舊本機待辦、行程與專注分鐘，寫入成功後才更新記憶體 |
-| `services/courses.js`、`services/todos.js`、`services/local-storage.js` | 課程與待辦雲端 API，以及瀏覽器儲存介面 |
+| `services/courses.js`、`services/todos.js`、`services/schedules.js`、`services/local-storage.js` | 課程、待辦與時段的雲端 API，以及瀏覽器儲存介面 |
 | `features/auth.js`、`features/courses.js` | 帳號表單與 Auth 訂閱、課程表單與清單 |
 | `features/todos.js`、`features/calendar.js` | 共用作業建立流程、待辦清單與行事曆檢視 |
+| `features/schedules.js`、`utils/schedule-dates.js` | 每週時段表單、撞課提示、台灣日期與封存截點 |
 | `features/dashboard.js`、`features/pomodoro.js` | 總覽摘要、倒數與專注分鐘重試 |
 | `utils/html.js` | 行事曆與總覽共用的模板文字跳脫 |
 | `supabase/migrations/` | 課程與待辦資料結構、constraints、grants、RLS |
@@ -104,7 +152,7 @@ python -m http.server 7777
 - signInWithPassword 驗證成功後 SDK 管理 session／token。
 - 前端隱藏畫面不是安全邊界；真正隔離在資料庫。
 - INSERT、UPDATE、SELECT 各有 RLS；user_id、id、created_at 不授權修改。
-- 不授予實體 DELETE；刪除時更新 deleted_at，保留歷史。
+- 課程和待辦使用 `deleted_at` 保留歷史。帳號可實體移除自己的活動課程時段，封存後的時段只供讀取。
 - authEpoch 是登入世代；切換帳號後，舊請求結果不能寫入新畫面。
 - Auth callback 用 setTimeout 排程，不在 callback 內等待其他 Supabase 請求。
 - 登出清空課程、待辦、行事曆畫面並重設計時器。
@@ -151,6 +199,34 @@ node tests/task-planning-db.cjs
 
 本機 Supabase 曾通過 001–003 安裝、同帳號跨兩個 Chromium 程序讀回、完成切換、軟刪除，以及雙帳號的 Data API 讀寫與課程關聯隔離。這次驗收的臨時腳本與工具位於 `/tmp/studyhub-planning-tools`，未隨 repo 提供。可在獨立 Supabase 環境依第 6 節重做驗收。正式環境的資料表結構、Email 驗證、完整 CDN 樣式及公開部署仍待驗證。先前版本的測試結果收錄於 [改善與學習紀錄](docs/learning-log.md) 及 [導覽改善紀錄](docs/navigation.md)。
 
+### 2A 自動驗收
+
+沿用上面的 Node.js、PGlite 和 Playwright 設定。資料庫腳本使用兩個獨立的 PostgreSQL 記憶體資料庫，分別驗證空庫 001–005，以及 004 → 005 前後課程、既有作業與已軟刪除匯入待辦的完整資料比對。
+
+```bash
+TZ=Asia/Taipei node --test --test-isolation=none tests/*unit.cjs tests/local-todo-import.cjs
+TZ=America/Los_Angeles node --test --test-isolation=none tests/weekly-schedule-unit.cjs
+node tests/weekly-schedule-db.cjs
+git diff --check
+```
+
+瀏覽器整合測試需使用已套用 005 的隔離 Supabase，並在隔離專案另外開啟 Email 註冊與自動確認。測試會生成兩組一次性帳號，在 Chromium 測試頁中改用指定的隔離專案連線。從 repo 根目錄開啟另一個終端機，建立對應 GitHub Pages 子路徑的本機伺服器。
+
+```bash
+studyhub_pages_root="$(mktemp -d)"
+ln -s "$PWD" "$studyhub_pages_root/webui-lab"
+python3 -m http.server 7777 --bind 127.0.0.1 --directory "$studyhub_pages_root"
+```
+
+在已設定 Playwright 的終端機執行測試。
+
+```bash
+export STUDYHUB_TEST_URL=http://127.0.0.1:7777/webui-lab/
+# 先在終端機設定 STUDYHUB_TEST_SUPABASE_URL 與 STUDYHUB_TEST_SUPABASE_KEY
+# 後者使用隔離專案的公開金鑰，兩個變數都需 export
+node tests/weekly-schedule-browser.cjs
+```
+
 ## 6. 手動驗收（必要）
 
 - 未登入只顯示登入介面；錯誤密碼有訊息。
@@ -171,6 +247,15 @@ node tests/task-planning-db.cjs
 2. 從行事曆時段各新增一筆有科目與無科目的任務。確認保留時間。完成、取消完成及刪除後，確認三個畫面及計數同步。改名再封存課程，確認舊待辦仍看得到科目、可編輯其他欄位，新表單的科目選單已移除它。
 3. 用另一個瀏覽器登入 A，確認可讀回雲端任務。以 B 回到待辦頁及科目選單，並以 B 的 Data API 憑證確認指定 A 的待辦 ID 無法讀寫，也無法在 B 的待辦中指定 A 的課程 ID。
 4. 模擬離線後重試讀取及儲存，確認寫入失敗時保留輸入。確認舊本機待辦仍可勾選及刪除，一般行程和番茄鐘仍存在原瀏覽器。
+
+### 2A 每週課表與封存
+
+1. 以 A 建立「資料結構」，預設教室填 A101，並新增週二 09:00–10:00、週四 10:30–12:00。把週四教室覆寫為 B205。確認起訖日當天顯示、範圍外無課，且重複時段被阻擋、撞課可選取消或確認。
+2. 桌面檢查整週，手機切換週二與週四。重新整理，並在另一個瀏覽器用 A 登入確認時段仍在。用 B 登入及使用 B 的 Data API token，確認 B 無法讀取、更新或刪除 A 的時段，也無法替自己的時段指定 A 的科目。
+3. 為課程建立作業，設定不同的計畫日和截止日，並標為完成。修改週四時段後，比對原作業的日期、完成狀態及科目。
+4. 將其中一個測試瀏覽器的時鐘調早，再封存課程。比對 Data API 回傳的 `deleted_at` 與資料庫當前時間。以台灣時間顯示時，開始時間等於封存時間、或已開始但尚未結束的課堂會保留。開始時間晚於封存時間的下一堂課會從行事曆移除。封存後確認既有作業仍可讀取，時段規則仍可讀且無法修改。
+5. 用同帳號開兩個瀏覽器。先在舊頁面開啟時段表單，再在另一個瀏覽器新增一筆相交時段。回到舊頁面直接儲存，應先跳出撞課確認。編輯一筆時段時，它本身應排除在撞課比較之外。
+6. 模擬首次讀取課表失敗，確認仍可填表，重新讀取成功後保留輸入且可儲存。另測試儲存前的讀取失敗，確認沒有寫入、已輸入的值仍在，且可再次按儲存重試。
 
 ## 7. AI 協作紀錄
 

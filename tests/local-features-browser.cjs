@@ -23,7 +23,7 @@ try {
     await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
       contentType: 'application/javascript',
       body: `window.supabase = {createClient() {
-        const tables = { courses: [], todos: [] };
+        const tables = { courses: [], todos: [], course_schedules: [] };
         return {
         auth: {
           onAuthStateChange(cb) {setTimeout(() => cb('INITIAL_SESSION', {user: {id: 'browser-fixture', email: 'fixture@example.invalid'}}), 0);},
@@ -83,7 +83,7 @@ try {
         return original.call(this, key, value);
       };
     });
-    await page.clock.install({time: new Date('2026-10-27T12:00:00')});
+    await page.clock.install({time: new Date('2026-10-27T16:00:00+08:00')});
     await page.goto(process.env.STUDYHUB_TEST_URL || 'http://127.0.0.1:7777/', {waitUntil: 'networkidle'});
     await page.locator('#account-panel').waitFor({state: 'visible'});
     const persisted = () => page.evaluate(() => JSON.parse(localStorage.getItem('studyhub_local_browser-fixture'))
@@ -104,7 +104,7 @@ try {
     await courseForm.locator('#course-name').fill('Edited course');
     await courseForm.locator('#course-submit').click();
     await card.getByRole('heading', { name: 'Edited course' }).waitFor();
-    await card.getByRole('button', { name: '刪除' }).click();
+    await card.getByRole('button', { name: '封存課程' }).click();
     await card.waitFor({ state: 'detached' });
     console.log('PASS: HTML validation and real course form create, edit and soft-delete with a mock service.');
 

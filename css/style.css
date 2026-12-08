@@ -183,3 +183,61 @@ body.sidebar-modal-open { overflow: hidden; }
         box-shadow: none;
     }
 }
+
+#calendar-schedule-status:empty {
+  display: none;
+}
+
+.calendar-week-grid {
+  display: grid;
+  gap: 0.5rem;
+}
+
+.calendar-week-day {
+  display: none;
+  min-width: 0;
+  min-height: 12rem;
+  overflow-wrap: anywhere;
+}
+
+.calendar-week-selected {
+  display: block;
+}
+
+.calendar-week-picker {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 0.25rem;
+  margin-bottom: 0.75rem;
+}
+
+.calendar-week-picker button {
+  border: 1px solid #e3d5c8;
+  border-radius: 0.5rem;
+  min-height: 44px;
+  padding: 0.25rem;
+  font-size: 0.75rem;
+}
+
+.calendar-week-picker button[aria-pressed="true"] {
+  background: #6c5948;
+  color: white;
+}
+
+.calendar-lesson {
+  overflow-wrap: anywhere;
+}
+
+@media (min-width: 768px) {
+  .calendar-week-picker {
+    display: none;
+  }
+
+  .calendar-week-grid {
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+  }
+
+  .calendar-week-day {
+    display: block;
+  }
+}

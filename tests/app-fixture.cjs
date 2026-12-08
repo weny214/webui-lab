@@ -1,5 +1,5 @@
 // Lightweight DOM, Auth, storage, and clock doubles for the real application entry point.
-function mountApp(initializeApp, { courseService, todoService, initialData, pageUrl, auth } = {}) {
+function mountApp(initializeApp, { courseService, scheduleService, todoService, initialData, pageUrl, auth } = {}) {
   class Element {
     constructor() {
       this.value = '';
@@ -76,6 +76,7 @@ function mountApp(initializeApp, { courseService, todoService, initialData, page
   for (const [form, fields] of Object.entries({
     'todo-form': ['todo-text', 'todo-date', 'todo-plan', 'todo-time', 'todo-course', 'todo-estimate'],
     'event-form': ['modal-event-title', 'modal-event-date', 'modal-event-time', 'modal-task-due', 'modal-task-course', 'modal-task-estimate'],
+    'schedule-form': ['schedule-weekday', 'schedule-start_time', 'schedule-end_time', 'schedule-starts_on', 'schedule-ends_on', 'schedule-teacher', 'schedule-classroom'],
     'course-form': ['course-id', 'course-name', 'course-color', 'course-teacher', 'course-classroom']
   })) {
     get(form).onReset = () => fields.forEach(field => { get(field).value = ''; });
@@ -94,7 +95,7 @@ function mountApp(initializeApp, { courseService, todoService, initialData, page
 
   const alerts = [];
   const intervals = new Map();
-  let now = new Date('2026-10-27T12:00:00').getTime();
+  let now = new Date('2026-10-27T16:00:00+08:00').getTime();
   let intervalId = 0;
   let onAuthStateChange;
   const scheduled = [];
@@ -116,6 +117,7 @@ function mountApp(initializeApp, { courseService, todoService, initialData, page
       ...auth
     } },
     courseService: courseService || { list: async () => [] },
+    scheduleService: scheduleService || { list: async () => [] },
     todoService: todoService || { list: async () => [] },
     storage,
     clock: {
