@@ -121,6 +121,26 @@
                 </div>
             </div>
 
+            <section class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-labelledby="daily-goal-heading">
+                <div class="flex flex-wrap justify-between items-baseline gap-2">
+                    <h3 id="daily-goal-heading" class="font-bold text-[#4A3B32]">每日學習目標</h3>
+                    <p id="daily-goal-date" class="text-sm text-stone-600"></p>
+                </div>
+                <p id="daily-goal-progress" class="text-2xl font-bold text-[#4A3B32]">— 分鐘</p>
+                <p id="daily-goal-detail" class="text-sm text-stone-600"></p>
+                <p id="daily-goal-state" class="text-sm font-medium"></p>
+                <button id="daily-goal-edit" type="button" hidden class="border rounded px-3 py-2">設定今日目標</button>
+                <form id="daily-goal-form" hidden class="flex flex-wrap items-end gap-2">
+                    <label class="text-sm">今日目標分鐘數
+                        <input id="daily-goal-minutes" type="number" min="1" max="1440" step="1" required class="block w-36 border rounded px-3 py-2">
+                    </label>
+                    <button id="daily-goal-save" type="submit" class="rounded bg-[#6c5948] text-white px-3 py-2">儲存今日目標</button>
+                    <button id="daily-goal-cancel" type="button" class="border rounded px-3 py-2">取消</button>
+                </form>
+                <p id="daily-goal-status" role="status" class="text-sm"></p>
+                <button id="daily-goal-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取今日目標</button>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">

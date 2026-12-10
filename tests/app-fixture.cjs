@@ -1,7 +1,7 @@
 const { createTimerFixture } = require('./timer-fixture.cjs');
 
 // Lightweight DOM, Auth, storage, and clock doubles for the real application entry point.
-function mountApp(initializeApp, { courseService, scheduleService, exceptionService, timerService, todoService, initialData, pageUrl, auth } = {}) {
+function mountApp(initializeApp, { courseService, scheduleService, exceptionService, timerService, goalService, todoService, initialData, pageUrl, auth } = {}) {
   class Element {
     constructor() {
       this.value = '';
@@ -104,6 +104,7 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
   let onAuthStateChange;
   const scheduled = [];
   const timers = new Map();
+  const goals = new Map();
   let userId = null;
   let timerId = 0;
   const currentTimer = () => timers.get(userId);
@@ -128,9 +129,14 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
     scheduleService: scheduleService || { list: async () => [] },
     exceptionService: exceptionService || { list: async () => [] },
     todoService: todoService || { list: async () => [] },
+    goalService: goalService || {
+      read: async (id, date) => goals.get(id + date) ?? null,
+      async save(id, date, minutes) { goals.set(id + date, minutes); return minutes; }
+    },
     timerService: timerService || {
       read: () => currentTimer().read(), history: offset => currentTimer().history(offset),
       total: () => currentTimer().total(),
+      dailyTotal: () => currentTimer().total(),
       start: request => currentTimer().start(request), change: request => currentTimer().change(request)
     },
     newTimerId: () => String(++timerId),

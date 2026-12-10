@@ -178,6 +178,7 @@ test('focus completes at its deadline despite delayed callbacks without changing
   assert.match(h.get('timer-history').children[0].children[1].textContent, /專注 1500 秒/);
   assert.equal(h.get('stat-focus-time').textContent, '25 分 0 秒');
   assert.equal(h.get('stat-focus-local').textContent, '12 分鐘');
+  assert.equal(h.get('daily-goal-detail').textContent, '今日有效專注 1500 秒');
 });
 
 test('dashboard clears the other account total, ignores late responses and retries failures', async () => {

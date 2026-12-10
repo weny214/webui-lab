@@ -7,6 +7,8 @@ import { createScheduleService } from './services/schedules.js';
 import { createScheduleExceptionService } from './services/schedule-exceptions.js';
 import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
+import { createDailyStudyGoalService } from './services/daily-study-goals.js';
+import { createDailyStudyGoal } from './features/daily-study-goal.js';
 import { createStudyTimerService } from './services/study-timer.js';
 import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
@@ -24,6 +26,7 @@ export function initializeApp({
   scheduleService = createScheduleService(client),
   exceptionService = createScheduleExceptionService(client),
   timerService = createStudyTimerService(client),
+  goalService = createDailyStudyGoalService(client),
   newTimerId = () => window.crypto.randomUUID(),
   storage,
   clock = {
@@ -38,6 +41,7 @@ export function initializeApp({
   let currentTab = 'dashboard';
 
   const local = createLocalState(createLocalStorage(() => storage ?? window.localStorage));
+  const dailyGoal = createDailyStudyGoal({ document, clock, service: goalService, timerService });
   const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
@@ -81,7 +85,10 @@ export function initializeApp({
   const pomodoro = createPomodoro({
     document, clock, service: timerService, newId: newTimerId, confirm: window.confirm.bind(window),
     readCourses: courses.read, getFocusMinutes: () => local.read().focusMinutesTotal,
-    onSessionEnded: () => focusTotal.refresh(true)
+    onSessionEnded() {
+      void focusTotal.refresh(true);
+      void dailyGoal.refresh(true);
+    }
   });
   const navigation = createNavigation({
     document, window,
@@ -89,7 +96,10 @@ export function initializeApp({
       currentTab = tab;
       if (tab === 'calendar') calendar.render();
       if (tab === 'pomodoro') pomodoro.open();
-      if (tab === 'dashboard') void focusTotal.refresh();
+      if (tab === 'dashboard') {
+        void focusTotal.refresh();
+        void dailyGoal.refresh();
+      }
     }
   });
   for (const link of document.querySelectorAll('[data-open-tab]')) {
@@ -141,13 +151,14 @@ export function initializeApp({
     calendar.clear();
     local.load(id);
     const totalLoading = focusTotal.setUser(id);
+    const goalLoading = dailyGoal.setUser(id);
     navigation.switchTab('dashboard');
     auth.render(user);
     navigation.setUser(user);
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
     const timerLoading = pomodoro.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading]);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading]);
   }
 
   auth.render(null);
