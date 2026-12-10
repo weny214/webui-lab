@@ -1,13 +1,6 @@
-import { taipeiCalendarDate } from '../utils/schedule-dates.js';
+import { taipeiStudyDay } from '../utils/study-dates.js';
 
-export function taipeiStudyDay(instant) {
-  const civilDate = taipeiCalendarDate(instant);
-  const date = civilDate.toISOString().slice(0, 10);
-  const start = new Date(date + 'T00:00:00+08:00');
-  civilDate.setUTCDate(civilDate.getUTCDate() + 1);
-  const end = new Date(civilDate.toISOString().slice(0, 10) + 'T00:00:00+08:00');
-  return { date, start: start.toISOString(), end: end.toISOString() };
-}
+export { taipeiStudyDay } from '../utils/study-dates.js';
 
 export function createDailyStudyGoal({ document, clock, service, timerService }) {
   const get = id => document.getElementById('daily-goal-' + id);

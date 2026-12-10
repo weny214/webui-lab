@@ -141,6 +141,27 @@
                 <button id="daily-goal-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取今日目標</button>
             </section>
 
+            <section class="study-heatmap bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-labelledby="heatmap-heading">
+                <div class="flex flex-wrap justify-between items-baseline gap-2">
+                    <h3 id="heatmap-heading" class="font-bold text-[#4A3B32]">學習熱力圖</h3>
+                    <p id="heatmap-range" class="text-sm text-stone-600"></p>
+                </div>
+                <p id="heatmap-instructions" class="text-sm">選取日期查看有效專注時間。可用方向鍵移動，手機可橫向滑動。</p>
+                <div id="heatmap-scroll" class="heatmap-scroll">
+                    <div id="heatmap-grid" class="heatmap-grid" role="group" aria-label="最近 12 週每日學習時間" aria-describedby="heatmap-instructions"></div>
+                </div>
+                <p id="heatmap-detail" class="text-sm font-medium" aria-live="polite"></p>
+                <ul class="heatmap-legend text-xs" aria-label="有效專注時間色階">
+                    <li><span data-level="0" aria-hidden="true"></span>0 分鐘</li>
+                    <li><span data-level="1" aria-hidden="true"></span>大於 0、未滿 15 分鐘</li>
+                    <li><span data-level="2" aria-hidden="true"></span>15 至未滿 30 分鐘</li>
+                    <li><span data-level="3" aria-hidden="true"></span>30 至未滿 60 分鐘</li>
+                    <li><span data-level="4" aria-hidden="true"></span>60 分鐘以上</li>
+                </ul>
+                <p id="heatmap-status" class="text-sm" role="status"></p>
+                <button id="heatmap-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取學習熱力圖</button>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
