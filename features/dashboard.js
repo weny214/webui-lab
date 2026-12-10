@@ -1,10 +1,53 @@
 import { escapeHtml } from '../utils/html.js';
 
+export function createDashboardFocusTotal(document, service) {
+  const value = document.getElementById('stat-focus-time');
+  const status = document.getElementById('stat-focus-status');
+  const retry = document.getElementById('stat-focus-retry');
+  let owner = null;
+  let request = null;
+
+  async function refresh(restart = false) {
+    if (!owner || (request && !restart)) return;
+    request?.abort();
+    const current = new AbortController();
+    request = current;
+    status.textContent = '正在讀取雲端專注…';
+    retry.hidden = true;
+    try {
+      const seconds = await service.total(owner, current.signal);
+      if (current !== request) return;
+      value.textContent = Math.floor(seconds / 60) + ' 分 ' + (seconds % 60) + ' 秒';
+      status.textContent = '';
+    } catch {
+      if (current !== request) return;
+      value.textContent = '—';
+      status.textContent = '無法讀取雲端累計，請重試。';
+      retry.hidden = false;
+    } finally {
+      if (current === request) request = null;
+    }
+  }
+
+  function setUser(userId) {
+    request?.abort();
+    request = null;
+    owner = userId;
+    value.textContent = '—';
+    status.textContent = '';
+    retry.hidden = true;
+    return refresh();
+  }
+
+  retry.addEventListener('click', () => refresh());
+  return { setUser, refresh };
+}
+
 export function renderDashboard(document, { todos, focusMinutesTotal }, courses, now) {
   const completedCount = todos.filter(t => t.completed).length;
   document.getElementById('stat-completed').textContent = `${completedCount} / ${todos.length}`;
   document.getElementById('stat-courses').textContent = courses.filter(c => !c.deleted_at).length;
-  document.getElementById('stat-focus-time').textContent = `${focusMinutesTotal} 分鐘`;
+  document.getElementById('stat-focus-local').textContent = `${focusMinutesTotal} 分鐘`;
 
   const dashTodoList = document.getElementById('dash-todo-list');
   const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()]

@@ -165,93 +165,120 @@ test('day view shows only that day’s todos with text nodes, time and completio
   assert.equal(h.renderDay('2026-10-29').children[0].children[1].textContent, '當日沒有待辦事項。');
 });
 
-test('focus completes at its deadline despite delayed callbacks and credits only once', async () => {
-  const h = await setup();
-  h.click('timer-toggle-btn');
-  h.advance(1499_000);
+test('focus completes at its deadline despite delayed callbacks without changing legacy minutes', async () => {
+  const h = await setup({ focusMinutesTotal: 12 });
+  await h.click('timer-toggle-btn');
+  await h.advance(1499_000);
   assert.equal(h.get('timer-display').textContent, '00:01');
-  assert.equal(h.data().focusMinutesTotal, 0);
-  h.advance(1000);
-  assert.equal(h.get('timer-display').textContent, '00:00');
-  assert.equal(h.data().focusMinutesTotal, 25);
+  await h.advance(2500);
   assert.equal(h.get('timer-toggle-btn').textContent, '開始專注');
-  h.advance(60_000);
-  assert.equal(h.data().focusMinutesTotal, 25);
-  h.click('timer-toggle-btn');
-  assert.equal(h.get('timer-display').textContent, '25:00');
-  assert.equal(h.data().focusMinutesTotal, 25);
+  assert.equal(h.data().focusMinutesTotal, 12);
+  await h.click('timer-history-reload');
+  assert.equal(h.get('timer-history').children.length, 1);
+  assert.match(h.get('timer-history').children[0].children[1].textContent, /專注 1500 秒/);
+  assert.equal(h.get('stat-focus-time').textContent, '25 分 0 秒');
+  assert.equal(h.get('stat-focus-local').textContent, '12 分鐘');
 });
 
-test('pause preserves fractional remaining time and excludes the paused duration', async () => {
-  const h = await setup();
-  h.click('timer-toggle-btn');
-  h.advance(3250);
-  h.click('timer-toggle-btn');
-  h.advance(120_000);
-  assert.equal(h.get('timer-display').textContent, '24:57');
-  h.click('timer-toggle-btn');
-  h.advance(1496_000);
-  assert.equal(h.get('timer-display').textContent, '00:01');
-  assert.equal(h.data().focusMinutesTotal, 0);
-  h.advance(750);
-  assert.equal(h.data().focusMinutesTotal, 25);
+test('dashboard clears the other account total, ignores late responses and retries failures', async () => {
+  const { initializeApp } = await import('../app.js');
+  let completeA;
+  const pendingA = new Promise(resolve => { completeA = resolve; });
+  let signalA;
+  let failB = true;
+  const h = mountApp(initializeApp, {
+    initialData: { focusMinutesTotal: 12 },
+    timerService: {
+      read: async () => ({ active: null, server_now: new Date().toISOString() }),
+      history: async () => [],
+      async total(userId, signal) {
+        if (userId === 'A') {
+          if (signalA) return 720;
+          signalA = signal;
+          return pendingA;
+        }
+        if (failB) throw new Error('offline');
+        return 67;
+      }
+    }
+  });
+  const loginA = h.session({ id: 'A' });
+  assert.equal(h.get('stat-focus-local').textContent, '12 分鐘');
+  const loginB = h.session({ id: 'B' });
+  assert.equal(signalA.aborted, true);
+  assert.equal(h.get('stat-focus-time').textContent, '—');
+  assert.equal(h.get('stat-focus-local').textContent, '0 分鐘');
+  await loginB;
+  assert.match(h.get('stat-focus-status').textContent, /無法讀取/);
+  assert.equal(h.get('stat-focus-retry').hidden, false);
+  failB = false;
+  await h.click('stat-focus-retry');
+  assert.equal(h.get('stat-focus-time').textContent, '1 分 7 秒');
+  assert.equal(h.get('stat-focus-retry').hidden, true);
+  completeA(900);
+  await loginA;
+  assert.equal(h.get('stat-focus-time').textContent, '1 分 7 秒');
 });
 
-test('reset cancels the active timer; breaks never credit focus minutes', async () => {
-  const h = await setup();
-  h.click('timer-toggle-btn');
-  h.advance(1000);
-  h.click('timer-reset-btn');
-  h.advance(1500_000);
-  assert.equal(h.get('timer-display').textContent, '25:00');
-  assert.equal(h.data().focusMinutesTotal, 0);
-  h.click('mode-break');
-  assert.equal(h.get('timer-toggle-btn').textContent, '開始休息');
-  h.click('timer-toggle-btn');
-  h.advance(300_000);
-  assert.equal(h.get('timer-display').textContent, '00:00');
-  assert.equal(h.data().focusMinutesTotal, 0);
+test('an expired timer can finish while the history request is still pending', async () => {
+  const { initializeApp } = await import('../app.js');
+  let resolveHistory;
+  const history = new Promise(resolve => { resolveHistory = resolve; });
+  const changes = [];
+  const clock = '2026-10-27T08:00:00Z';
+  const h = mountApp(initializeApp, {
+    timerService: {
+      read: async () => ({ server_now: clock, active: { id: 'focus', revision: 3, mode: 'focus',
+        active_ms: 0, running_since: '2026-10-27T07:34:00Z' } }),
+      history: () => history,
+      async change(request) {
+        changes.push(request);
+        return { server_now: clock, active: null };
+      }
+    }
+  });
+  const signingIn = h.session({ id: 'A' });
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(changes, [{ type: 'change', id: 'focus', revision: 3, action: 'expire' }]);
+    assert.equal(h.get('timer-display').textContent, '25:00');
+  } finally {
+    resolveHistory([]);
+    await signingIn;
+  }
 });
 
-test('unsaved focus progress remains retryable without duplicate credit', async () => {
+test('free timer excludes the paused duration and logout clears the previous account', async () => {
   const h = await setup();
-  h.failStorage(true);
-  h.click('timer-toggle-btn');
-  h.advance(1500_000);
-  assert.equal(h.data().focusMinutesTotal, 0);
-  assert.equal(h.get('stat-focus-time').textContent, '0 分鐘');
-  assert.match(h.get('timer-save-status').textContent, /25 分鐘尚未儲存/);
-  assert.equal(h.get('timer-save-retry').hidden, false);
-  assert.match(h.get('timer-save-status').textContent, /尚未儲存/);
-  assert.equal(h.alerts.length, 1);
-  h.click('timer-save-retry');
-  assert.equal(h.get('timer-save-retry').hidden, false);
-  h.failStorage(false);
-  h.click('timer-save-retry');
-  h.click('timer-save-retry');
-  assert.equal(h.data().focusMinutesTotal, 25);
-  assert.equal(h.get('timer-save-status').textContent, '');
-  assert.equal(h.get('timer-save-retry').hidden, true);
-  assert.equal(JSON.parse(h.stored.get('studyhub_local_A')).focusMinutesTotal, 25);
-});
-
-test('logout cancels the timer and does not carry pending minutes to another account', async () => {
-  const h = await setup();
-  h.failStorage(true);
-  h.click('timer-toggle-btn');
-  h.advance(1500_000);
-  assert.match(h.get('timer-save-status').textContent, /25 分鐘尚未儲存/);
-  h.click('timer-toggle-btn');
+  await h.click('mode-free');
+  await h.click('timer-toggle-btn');
+  await h.advance(3250);
+  await h.click('timer-toggle-btn');
+  await h.advance(120_000);
+  assert.equal(h.get('timer-display').textContent, '00:03');
+  await h.click('timer-toggle-btn');
+  await h.advance(2750);
+  await h.click('timer-finish-btn');
+  await h.click('timer-history-reload');
+  assert.match(h.get('timer-history').children[0].children[1].textContent, /專注 6 秒/);
   await h.session(null);
-  h.failStorage(false);
   await h.session({ id: 'B' });
-  h.advance(1500_000);
   assert.equal(h.get('timer-toggle-btn').textContent, '開始專注');
-  assert.equal(h.data('B').focusMinutesTotal, 0);
-  assert.equal(h.get('timer-save-status').textContent, '');
-  assert.equal(h.get('timer-save-retry').hidden, true);
-  h.click('timer-save-retry');
-  assert.equal(h.stored.has('studyhub_local_B'), false);
+  assert.equal(h.get('timer-history').children.length, 0);
+});
+
+test('reset discards the active timer and a completed break creates no study record', async () => {
+  const h = await setup();
+  await h.click('timer-toggle-btn');
+  await h.advance(1000);
+  await h.click('timer-reset-btn');
+  await h.click('mode-break');
+  assert.equal(h.get('timer-toggle-btn').textContent, '開始休息');
+  await h.click('timer-toggle-btn');
+  await h.advance(300_000);
+  await h.click('timer-history-reload');
+  assert.equal(h.get('timer-history').children.length, 0);
+  assert.equal(h.data().focusMinutesTotal, 0);
 });
 
 test('moving a plan keeps its deadline and links both dates to the same task', async () => {

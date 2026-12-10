@@ -7,11 +7,12 @@ import { createScheduleService } from './services/schedules.js';
 import { createScheduleExceptionService } from './services/schedule-exceptions.js';
 import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
+import { createStudyTimerService } from './services/study-timer.js';
 import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
 import { createCourses } from './features/courses.js';
 import { createTodos } from './features/todos.js';
-import { renderDashboard } from './features/dashboard.js';
+import { createDashboardFocusTotal, renderDashboard } from './features/dashboard.js';
 import { createCalendar } from './features/calendar.js';
 import { createPomodoro } from './features/pomodoro.js';
 
@@ -22,6 +23,8 @@ export function initializeApp({
   todoService = createTodoService(client),
   scheduleService = createScheduleService(client),
   exceptionService = createScheduleExceptionService(client),
+  timerService = createStudyTimerService(client),
+  newTimerId = () => window.crypto.randomUUID(),
   storage,
   clock = {
     now: Date.now,
@@ -35,12 +38,14 @@ export function initializeApp({
   let currentTab = 'dashboard';
 
   const local = createLocalState(createLocalStorage(() => storage ?? window.localStorage));
+  const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
     openSchedule: id => schedules.open(id),
     onChange() {
       schedules.render();
       todos.renderCourses();
+      pomodoro.renderCourses();
       renderStudyViews();
     }
   });
@@ -65,7 +70,7 @@ export function initializeApp({
   const todos = createTodos({
     document, alert, confirm: window.confirm.bind(window), readLocal: local.read, saveData,
     readLegacy: local.readLatestTodos, clearLegacy: local.clearTodos,
-    service: todoService, readCourses: courses.read, onChange: renderStudyViews
+    service: todoService, readCourses: courses.read, onChange: renderStudyViews, startTimer
   });
   const calendar = createCalendar({
     document, clock, alert, readLocal: local.read, saveData, createTodo: todos.create,
@@ -74,13 +79,17 @@ export function initializeApp({
     openLesson: exceptions.open, openTodo
   });
   const pomodoro = createPomodoro({
-    document, clock, alert, getFocusMinutes: () => local.read().focusMinutesTotal, saveData
+    document, clock, service: timerService, newId: newTimerId, confirm: window.confirm.bind(window),
+    readCourses: courses.read, getFocusMinutes: () => local.read().focusMinutesTotal,
+    onSessionEnded: () => focusTotal.refresh(true)
   });
   const navigation = createNavigation({
     document, window,
     onTabChange(tab) {
       currentTab = tab;
       if (tab === 'calendar') calendar.render();
+      if (tab === 'pomodoro') pomodoro.open();
+      if (tab === 'dashboard') void focusTotal.refresh();
     }
   });
   for (const link of document.querySelectorAll('[data-open-tab]')) {
@@ -90,6 +99,12 @@ export function initializeApp({
     const button = event.target.closest('[data-todo-id]');
     if (button) openTodo(button.dataset.todoId);
   });
+
+  function startTimer(todo) {
+    const starting = pomodoro.start(todo);
+    navigation.switchTab('pomodoro');
+    return starting;
+  }
 
   function openTodo(id) {
     navigation.switchTab('todos');
@@ -123,15 +138,16 @@ export function initializeApp({
     if (id === currentUserId) return;
     currentUserId = id;
 
-    pomodoro.resetSession();
     calendar.clear();
     local.load(id);
+    const totalLoading = focusTotal.setUser(id);
     navigation.switchTab('dashboard');
     auth.render(user);
     navigation.setUser(user);
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading]);
+    const timerLoading = pomodoro.setUser(user);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading]);
   }
 
   auth.render(null);

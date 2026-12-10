@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createTimerFixture, timerRpc } = require('./timer-fixture.cjs');
 let chromium;
 try {
   ({chromium} = require('playwright'));
@@ -23,13 +24,27 @@ try {
     await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
       contentType: 'application/javascript',
       body: `window.supabase = {createClient() {
+        const timer = (${createTimerFixture.toString()})();
         const tables = { courses: [], todos: [], course_schedules: [], course_schedule_exceptions: [] };
         return {
         auth: {
           onAuthStateChange(cb) {setTimeout(() => cb('INITIAL_SESSION', {user: {id: 'browser-fixture', email: 'fixture@example.invalid'}}), 0);},
           async signOut() {return {};}
         },
+        rpc: (${timerRpc.toString()})(timer),
         from(table) {
+          if (table === 'study_sessions') {
+            let offset = 0;
+            let limit = 20;
+            let cursor;
+            const query = { select: () => query, not: () => query, eq: () => query, neq: () => query,
+              order: () => query, abortSignal: () => query, range(start) { offset = start; return query; },
+              limit(count) { limit = count; return query; }, gt(field, id) { cursor = id; return query; },
+              then: resolve => timer.history(offset, limit).then(rows => {
+                resolve({data: cursor ? rows.filter(row => row.id > cursor) : rows});
+              }) };
+            return query;
+          }
           const rows = tables[table];
           const filters = [];
           let operation = 'select';
@@ -242,27 +257,26 @@ try {
 
     await page.locator('#nav-pomodoro').click();
     await page.locator('#mode-focus').click();
-    await page.evaluate(() => { window.__failLocalStorage = true; });
+    await page.evaluate(() => { window.__failTimerWrite = true; });
     await page.locator('#timer-toggle-btn').click();
+    await page.getByRole('button', {name: '暫停', exact: true}).waitFor();
     await page.clock.fastForward(1500_000);
-    assert.equal(await page.locator('#timer-display').innerText(), '00:00');
-    assert.equal(await page.locator('#timer-save-retry').isVisible(), true);
+    await page.locator('#timer-save-status').getByText(/尚未確認儲存/).waitFor();
     assert.equal((await persisted()).focusMinutesTotal, 0);
-    assert.match(await page.locator('#timer-save-status').innerText(), /25 分鐘尚未儲存/);
-    await page.evaluate(() => {window.__failLocalStorage = false;});
+    await page.evaluate(() => {window.__failTimerWrite = false;});
     await page.locator('#timer-save-retry').click();
-    assert.equal((await persisted()).focusMinutesTotal, 25);
-    assert.equal(await page.locator('#timer-save-status').textContent(), '');
+    await page.locator('#timer-history').getByText(/專注 1500 秒/).waitFor();
     assert.equal(await page.locator('#timer-save-retry').isVisible(), false);
     await page.clock.fastForward(60_000);
-    assert.equal((await persisted()).focusMinutesTotal, 25);
+    assert.equal(await page.locator('#timer-history li').count(), 1);
+    assert.equal((await persisted()).focusMinutesTotal, 0);
     await page.locator('#account-toggle').click();
     await page.locator('#logout-button').click();
     await page.locator('#auth-panel').waitFor({state: 'visible'});
     assert.equal(await page.locator('main').isVisible(), false);
     assert.deepEqual(errors, []);
     assert.equal(dialogs.some(message => message.includes('unsupported repeat')), false);
-    console.log('PASS: deadline completion, visible retry control, one-time persisted credit, and logout in Chromium.');
+    console.log('PASS: deadline completion, visible retry control, one cloud record and unchanged local minutes, and logout in Chromium.');
     console.log('Scope: local browser interactions with mocked Supabase and production local CSS; no real Auth, RLS, CDN, or full-app RWD claim.');
   } finally {
     await browser.close();

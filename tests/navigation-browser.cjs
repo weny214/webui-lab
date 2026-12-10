@@ -1,5 +1,6 @@
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
+const { createTimerFixture, timerRpc } = require('./timer-fixture.cjs');
 let chromium;
 try { ({chromium} = require('playwright')); }
 catch { console.error('This optional check needs Playwright. See docs/learning-log.md.'); process.exit(1); }
@@ -20,7 +21,7 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
         await page.route('https://**/*', route => route.abort());
         await page.route('https://cdn.jsdelivr.net/**/supabase.js', route => route.fulfill({
             contentType: 'application/javascript',
-            body: `window.supabase = {createClient() {return {
+            body: `window.supabase = {createClient() {const timer = (${createTimerFixture.toString()})(); return {
                 auth: {
                     onAuthStateChange(cb) {
                         window.__fixtureAuthChange = session => cb('TEST_SESSION', session);
@@ -29,8 +30,10 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
                     async signInWithPassword({email}) {return {data: {session: {user: {id: 'navigation-fixture', email}}}, error: null};},
                     async signOut() {return {error: null};}
                 },
+                rpc: (${timerRpc.toString()})(timer),
                 from() {
-                  const query = { select: () => query, eq: () => query, is: () => query, order: () => query, range: () => query,
+                  const query = { select: () => query, eq: () => query, is: () => query, not: () => query, neq: () => query, order: () => query, range: () => query,
+                    limit: () => query, abortSignal: () => query,
                     then: resolve => resolve({data: [], error: null}) };
                   return query;
                 }
@@ -173,6 +176,7 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
         await page.locator('#nav-pomodoro').click();
         await page.locator('#mode-focus').click();
         await page.locator('#timer-toggle-btn').click();
+        await page.getByRole('button', {name: '暫停', exact: true}).waitFor();
         await page.locator('#sidebar-toggle').click();
         await page.locator('#nav-todos').click();
         await page.clock.fastForward(1000);
