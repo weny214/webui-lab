@@ -37,15 +37,41 @@ export function createStudyTimerService(client) {
     return total;
   }
 
+  function addDayTotal(totals, row) {
+    const date = taipeiCalendarDate(new Date(row.ended_at)).toISOString().slice(0, 10);
+    totals.set(date, (totals.get(date) ?? 0) + row.focused_seconds);
+  }
+
   async function dailyTotals(userId, range, signal) {
     const totals = new Map();
     for await (const page of completedPages('id,ended_at,focused_seconds', userId, signal, range)) {
-      for (const row of page) {
-        const date = taipeiCalendarDate(new Date(row.ended_at)).toISOString().slice(0, 10);
-        totals.set(date, (totals.get(date) ?? 0) + row.focused_seconds);
-      }
+      for (const row of page) addDayTotal(totals, row);
     }
     return totals;
+  }
+
+  async function weeklyStatistics(userId, range, signal) {
+    const days = new Map();
+    const courses = new Map();
+    const columns = 'id,ended_at,focused_seconds,course_id,course_name';
+    for await (const page of completedPages(columns, userId, signal, range)) {
+      for (const row of page) {
+        addDayTotal(days, row);
+        let course = courses.get(row.course_id);
+        if (!course) {
+          course = { id: row.course_id, seconds: 0, label: row.course_id ? '未命名科目' : '未分類', latest: -Infinity };
+          courses.set(row.course_id, course);
+        }
+        course.seconds += row.focused_seconds;
+        // Course names are saved with sessions, including sessions for archived courses.
+        const ended = Date.parse(row.ended_at);
+        if (row.course_id && row.course_name?.trim() && ended > course.latest) {
+          course.label = row.course_name.trim();
+          course.latest = ended;
+        }
+      }
+    }
+    return { days, courses: [...courses.values()] };
   }
 
   return {
@@ -66,6 +92,7 @@ export function createStudyTimerService(client) {
     },
     total: (userId, signal) => sumCompleted(userId, signal),
     dailyTotal: (userId, range, signal) => sumCompleted(userId, signal, range),
-    dailyTotals
+    dailyTotals,
+    weeklyStatistics
   };
 }
