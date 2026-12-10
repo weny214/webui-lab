@@ -137,6 +137,7 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
       read: () => currentTimer().read(), history: offset => currentTimer().history(offset),
       total: () => currentTimer().total(),
       dailyTotal: () => currentTimer().total(),
+      dailyTotals: async () => new Map(),
       start: request => currentTimer().start(request), change: request => currentTimer().change(request)
     },
     newTimerId: () => String(++timerId),

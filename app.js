@@ -9,6 +9,7 @@ import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
 import { createDailyStudyGoalService } from './services/daily-study-goals.js';
 import { createDailyStudyGoal } from './features/daily-study-goal.js';
+import { createStudyHeatmap } from './features/study-heatmap.js';
 import { createStudyTimerService } from './services/study-timer.js';
 import { createTodoService } from './services/todos.js';
 import { createAuth } from './features/auth.js';
@@ -42,6 +43,7 @@ export function initializeApp({
 
   const local = createLocalState(createLocalStorage(() => storage ?? window.localStorage));
   const dailyGoal = createDailyStudyGoal({ document, clock, service: goalService, timerService });
+  const heatmap = createStudyHeatmap({ document, clock, timerService });
   const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
@@ -88,6 +90,7 @@ export function initializeApp({
     onSessionEnded() {
       void focusTotal.refresh(true);
       void dailyGoal.refresh(true);
+      void heatmap.refresh(true);
     }
   });
   const navigation = createNavigation({
@@ -99,6 +102,7 @@ export function initializeApp({
       if (tab === 'dashboard') {
         void focusTotal.refresh();
         void dailyGoal.refresh();
+        void heatmap.refresh();
       }
     }
   });
@@ -152,13 +156,14 @@ export function initializeApp({
     local.load(id);
     const totalLoading = focusTotal.setUser(id);
     const goalLoading = dailyGoal.setUser(id);
+    const heatmapLoading = heatmap.setUser(id);
     navigation.switchTab('dashboard');
     auth.render(user);
     navigation.setUser(user);
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
     const timerLoading = pomodoro.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading]);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading, heatmapLoading]);
   }
 
   auth.render(null);
