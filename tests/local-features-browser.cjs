@@ -33,12 +33,17 @@ try {
         },
         rpc: (${timerRpc.toString()})(timer),
         from(table) {
+          if (table === 'daily_study_goals') {
+            const query = { select: () => query, eq: () => query, abortSignal: () => query,
+              async maybeSingle() { return {data: null}; } };
+            return query;
+          }
           if (table === 'study_sessions') {
             let offset = 0;
             let limit = 20;
             let cursor;
             const query = { select: () => query, not: () => query, eq: () => query, neq: () => query,
-              order: () => query, abortSignal: () => query, range(start) { offset = start; return query; },
+              order: () => query, gte: () => query, lt: () => query, abortSignal: () => query, range(start) { offset = start; return query; },
               limit(count) { limit = count; return query; }, gt(field, id) { cursor = id; return query; },
               then: resolve => timer.history(offset, limit).then(rows => {
                 resolve({data: cursor ? rows.filter(row => row.id > cursor) : rows});

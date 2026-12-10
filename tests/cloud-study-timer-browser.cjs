@@ -182,6 +182,28 @@ async function main() {
     await first.reload();
     await first.locator('#account-panel').waitFor();
     await expectDashboard(first, totalAfterRetry, '42 分鐘');
+    const { taipeiStudyDay } = await import('../features/daily-study-goal.js');
+    const today = taipeiStudyDay(Date.now());
+    function todaySeconds(rows) {
+      return rows.filter(row => row.ended_at && !row.discarded && row.mode !== 'break' &&
+        Date.parse(row.ended_at) >= Date.parse(today.start) && Date.parse(row.ended_at) < Date.parse(today.end))
+        .reduce((sum, row) => sum + row.focused_seconds, 0);
+    }
+    await first.locator('#daily-goal-detail').getByText('今日有效專注 ' + todaySeconds(await readRows(authA)) + ' 秒', { exact: true }).waitFor();
+    await button(first, '設定今日目標').click();
+    await first.locator('#daily-goal-minutes').fill('90');
+    await button(first, '儲存今日目標').click();
+    await button(first, '修改今日目標').waitFor();
+    await first.reload();
+    await first.locator('#account-panel').waitFor();
+    await button(first, '修改今日目標').waitFor();
+    assert.match(await first.locator('#daily-goal-progress').textContent(), /\/ 90 分鐘/);
+    const goalsPath = '/rest/v1/daily_study_goals';
+    assert.deepEqual((await api(goalsPath, authB, undefined, 'GET')).body, []);
+    assert.equal((await api(goalsPath, authB, {
+      user_id: a.user.id, goal_date: today.date, target_minutes: 10
+    })).status, 403);
+    assert.deepEqual((await api(goalsPath + '?user_id=eq.' + a.user.id, authB, { target_minutes: 10 }, 'PATCH')).body, []);
     await Promise.all([timerPage(first), timerPage(second)]);
     const sameTask = await api('/rest/v1/todos?id=eq.' + taskId, authA, undefined, 'GET');
     assert.deepEqual(sameTask.body[0], task.body[0]);
@@ -400,6 +422,37 @@ async function main() {
         await fresh.locator('#timer-history-more').waitFor();
         assert.equal(await fresh.locator('#timer-history li').count(), 20);
         await expectDashboard(fresh, expectedTotal(allRows), '0 分鐘');
+        await button(fresh, '修改今日目標').waitFor();
+        await button(fresh, '修改今日目標').click();
+        assert.equal(await fresh.locator('#daily-goal-minutes').inputValue(), '90');
+        await fresh.locator('#daily-goal-minutes').fill('1');
+        await button(fresh, '儲存今日目標').click();
+        await button(fresh, '修改今日目標').waitFor();
+        const persistedGoals = (await api(goalsPath, authA, undefined, 'GET')).body;
+        assert.equal(persistedGoals.length, 1);
+        assert.equal(persistedGoals[0].target_minutes, 1);
+
+        const todayBefore = todaySeconds(allRows);
+        execFileSync('docker', ['exec', '-i', process.env.STUDYHUB_TEST_DB_CONTAINER, 'psql', '-U', 'postgres',
+          '-v', 'ON_ERROR_STOP=1', '-v', 'fixture_owner=' + a.user.id,
+          '-v', 'start_day=' + today.start, '-v', 'end_day=' + today.end], { input: `
+            insert into public.study_sessions(id,user_id,mode,started_at,ended_at,active_ms)
+            values (gen_random_uuid(), :'fixture_owner'::uuid, 'free',
+                    :'start_day'::timestamptz - interval '2 minutes', :'start_day'::timestamptz, 120000),
+                   (gen_random_uuid(), :'fixture_owner'::uuid, 'focus',
+                    :'start_day'::timestamptz - interval '25 minutes', :'start_day'::timestamptz - interval '1 millisecond', 1500000),
+                   (gen_random_uuid(), :'fixture_owner'::uuid, 'free',
+                    :'end_day'::timestamptz - interval '3 minutes', :'end_day'::timestamptz, 180000);
+          `, stdio: ['pipe', 'pipe', 'pipe'] });
+        let failGoal = true;
+        await fresh.route('**/rest/v1/daily_study_goals?*', route => failGoal ? route.abort() : route.continue());
+        await fresh.reload();
+        await fresh.locator('#account-panel').waitFor();
+        await button(fresh, '重試讀取今日目標').waitFor();
+        failGoal = false;
+        await button(fresh, '重試讀取今日目標').click();
+        await fresh.locator('#daily-goal-detail').getByText('今日有效專注 ' + (todayBefore + 120) + ' 秒', { exact: true }).waitFor();
+        assert.equal(await fresh.locator('#daily-goal-state').textContent(), '已達標');
         assert.equal(failedRead, true);
       } finally {
         await otherBrowser.close();
@@ -407,6 +460,8 @@ async function main() {
       console.log('PASS: dashboard totals every eligible row across 200+ records while history shows 20; a new browser reads the same total and retries errors');
     }
     await expectDashboard(secondAccount, '0 分 0 秒', '0 分鐘');
+    await button(secondAccount, '設定今日目標').waitFor();
+    console.log('PASS: daily goal settings, reload, retries, account isolation and Taipei end-time boundaries');
     assert.deepEqual(errors, []);
     console.log('PASS: isolated Supabase timer start/pause/resume/finish, active and paused reload, course/task links, lost response retry, two tabs, two accounts and legacy minutes');
   } finally {

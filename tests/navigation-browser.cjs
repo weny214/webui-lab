@@ -33,7 +33,8 @@ const email = 'a-very-long-student-account-for-layout-checks@example.invalid';
                 rpc: (${timerRpc.toString()})(timer),
                 from() {
                   const query = { select: () => query, eq: () => query, is: () => query, not: () => query, neq: () => query, order: () => query, range: () => query,
-                    limit: () => query, abortSignal: () => query,
+                    limit: () => query, abortSignal: () => query, gte: () => query, lt: () => query,
+                    async maybeSingle() { return {data: null}; },
                     then: resolve => resolve({data: [], error: null}) };
                   return query;
                 }
