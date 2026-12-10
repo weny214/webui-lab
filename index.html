@@ -162,6 +162,26 @@
                 <button id="heatmap-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取學習熱力圖</button>
             </section>
 
+            <section class="weekly-stats bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-label="本週學習統計">
+                <div class="weekly-stats-summary">
+                    <p id="weekly-stats-range" class="text-sm text-stone-600"></p>
+                    <p id="weekly-stats-total" class="text-sm font-medium"></p>
+                </div>
+                <div id="weekly-stats-charts" class="weekly-stats-charts" hidden>
+                    <section>
+                        <h3 id="weekly-stats-days-heading" class="font-bold text-[#4A3B32]">本週專注時間</h3>
+                        <ul id="weekly-stats-days" class="weekly-stats-list" tabindex="0" aria-labelledby="weekly-stats-days-heading"></ul>
+                    </section>
+                    <section>
+                        <h3 id="weekly-stats-courses-heading" class="font-bold text-[#4A3B32]">本週各科專注時間</h3>
+                        <ul id="weekly-stats-courses" class="weekly-stats-list" tabindex="0" aria-labelledby="weekly-stats-courses-heading"></ul>
+                        <p id="weekly-stats-empty" class="text-sm text-stone-600" hidden>本週尚無有效專注紀錄。</p>
+                    </section>
+                </div>
+                <p id="weekly-stats-status" class="text-sm" role="status"></p>
+                <button id="weekly-stats-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取本週學習統計</button>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
