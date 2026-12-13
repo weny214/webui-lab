@@ -206,6 +206,26 @@
                 <ul id="d-day-list" class="d-day-list"></ul>
             </section>
 
+            <section class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-labelledby="journal-heading">
+                <h3 id="journal-heading" class="font-bold">學習日記</h3>
+                <div class="flex flex-wrap items-end gap-2">
+                    <label class="text-sm">日記日期（台灣時間）
+                        <input id="journal-date" type="date" min="0001-01-01" max="9999-12-31" class="block border rounded p-2">
+                    </label>
+                    <p id="journal-focus" class="text-sm" role="status"></p>
+                    <button id="journal-focus-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取專注時間</button>
+                </div>
+                <form id="journal-form" class="space-y-2">
+                    <label class="block text-sm">日記內容
+                        <textarea id="journal-content" rows="5" disabled class="block w-full border rounded p-2"></textarea>
+                    </label>
+                    <button id="journal-save" type="submit" disabled class="rounded bg-[#6c5948] px-3 py-2 text-white">儲存日記</button>
+                    <button id="journal-delete" type="button" disabled class="border rounded px-3 py-2">刪除日記</button>
+                </form>
+                <p id="journal-status" class="text-sm" role="status"></p>
+                <button id="journal-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取日記</button>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">

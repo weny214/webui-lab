@@ -165,6 +165,14 @@ psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 \
 
 已套用 008 的環境接著套用 [009_d_day_countdowns.sql](supabase/migrations/009_d_day_countdowns.sql)。空白隔離環境依序套用 001–009。009 建立獨立資料表，以 RLS 隔離帳號，並以複合外鍵驗證科目和倒數屬於同一帳號。
 
+### 4E 學習日記
+
+總覽的「學習日記」預設開啟台灣今天。可另選日期查看、儲存或刪除該日的日記。每個帳號每天一篇，內容以純文字儲存，保留換行。儲存失敗時可保留原輸入並重試。
+
+選定日期旁的有效專注時間沿用每日目標和熱力圖的統計規則，依台灣完成日期計入已完成、未捨棄的專注及自由計時。切換日記日期不會改動每日目標或熱力圖的日期。
+
+已套用 009 的環境接著套用 [010_study_journal.sql](supabase/migrations/010_study_journal.sql)。空白隔離環境依序套用 001–010。
+
 ## 2. 本機執行
 
 用 VS Code Live Server 開啟專案根目錄，或在根目錄執行：
@@ -396,6 +404,16 @@ node tests/daily-study-goal-upgrade-browser.cjs
 4. 切換至帳號 B，確認只看見 B 的倒數。使用前述隔離 API 和本機網站設定執行 `node tests/d-day-browser.cjs`，可重現午夜模擬及雙帳號讀、寫、刪除、跨帳號科目關聯的驗收。
 
 如要重跑升級驗收，使用已套用 001–008 的隔離環境，設定 `STUDYHUB_TEST_DB_CONTAINER` 為該資料庫容器名稱，再執行 `STUDYHUB_TEST_UPGRADE_009=1 node tests/d-day-browser.cjs`。腳本先寫入課程、待辦、計時與每日目標，只套用 009 並比對完整資料列，最後以一般帳號執行瀏覽器驗收。
+
+### 4E 學習日記
+
+1. 在已套用 010 的隔離環境登入帳號 A。確認日記預設為台灣今天；輸入多行文字及字面上的 HTML 標籤，儲存後重新整理，比對文字與換行。
+2. 切換到另一天新增日記，再回今天修改。模擬寫入失敗，確認輸入保留並可重試。按刪除先取消，再確認刪除，核對其他日期的日記。
+3. 準備含跨午夜的有效計時紀錄，切換日記日期並比對熱力圖同日格的分秒。切換至帳號 B，確認只讀到 B 的日記與計時。
+
+沿用隔離 Supabase 與測試網址設定，將 `STUDYHUB_TEST_DB_CONTAINER` 指向隔離資料庫容器，再執行 `node tests/study-journal-browser.cjs`。腳本也會延後日期讀取及儲存回應，確認切換日期或帳號後畫面仍顯示目前的資料。
+
+從既有 009 重跑升級驗收時，使用一個已套用 001–009 的隔離環境，再執行 `STUDYHUB_TEST_UPGRADE_010=1 node tests/study-journal-browser.cjs`。腳本會先寫入課程、待辦、學習計時、每日目標與 D-Day，只套用 010 並比對完整資料列，再以一般帳號執行瀏覽器驗收。
 
 ## 7. AI 協作紀錄
 
