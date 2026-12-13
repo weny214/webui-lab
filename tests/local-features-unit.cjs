@@ -42,10 +42,8 @@ async function setup(initialData, options) {
     prepareEvent(type = 'event', repeat = 'once') {
       h.click('nav-calendar');
       h.click('view-btn-day');
-      const container = get('calendar-view-container');
-      const slot = { dataset: { date: '2026-10-27', time: '10:00' } };
-      container.children[1].append(slot);
-      container.fire('click', { target: { closest: () => slot } });
+      h.click('calendar-add-event');
+      get('modal-event-time').value = '10:00';
       get('modal-event-title').value = '保留這筆行程';
       get('modal-event-type').value = type;
       get('modal-event-repeat').value = repeat;

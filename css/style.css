@@ -441,3 +441,85 @@ button.calendar-cancelled {
 #weekly-stats-courses meter::-moz-meter-bar {
     background: #527469;
 }
+
+.study-timeline {
+    margin-block: 1rem;
+    min-width: 0;
+}
+
+.study-timeline select,
+.study-timeline button {
+    font: inherit;
+}
+
+.study-timeline-detail {
+    margin-block: .5rem;
+    overflow-wrap: anywhere;
+}
+
+.study-timeline-scroll {
+    max-height: 28rem;
+    overflow: auto;
+    border: 1px solid #c8b5a7;
+    border-radius: .5rem;
+}
+
+.study-timeline-plot {
+    --timeline-gutter: 3.5rem;
+    --timeline-lane-width: calc(100% / var(--timeline-lanes));
+    position: relative;
+    min-width: calc(var(--timeline-gutter) + 8rem * var(--timeline-lanes));
+    height: 3456px;
+    background: repeating-linear-gradient(to bottom, #dbcfc6 0 1px, #fdfbf7 1px 24px);
+}
+
+.study-timeline-tracks {
+    position: absolute;
+    inset: 0 0 0 var(--timeline-gutter);
+    border-inline-start: 1px solid #c8b5a7;
+}
+
+.study-timeline-hour {
+    position: absolute;
+    inset-inline-start: .45rem;
+    font-variant-numeric: tabular-nums;
+    font-size: .8rem;
+    pointer-events: none;
+}
+
+.study-timeline-entry {
+    position: absolute;
+    box-sizing: border-box;
+    width: calc(var(--timeline-lane-width) - 4px);
+    min-height: 28px;
+    overflow: hidden;
+    border: 1px solid currentColor;
+    border-radius: .25rem;
+    padding: 2px .35rem;
+    text-align: start;
+    color: #392e28;
+    cursor: pointer;
+}
+
+.study-timeline-entry span {
+    position: absolute;
+    inset: 2px .35rem auto;
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+}
+
+.study-timeline-marker {
+    border-block-end-style: dashed;
+}
+
+.study-timeline-entry:focus-visible,
+.study-timeline-scroll:focus-visible {
+    outline: 2px solid #145784;
+    outline-offset: -2px;
+}
+
+.study-timeline-lesson { background: #e6d2c5; }
+.study-timeline-task { background: #f4e4a7; }
+.study-timeline-session { background: #cce6dc; }
+.study-timeline-legacy { background: #eee5ed; }

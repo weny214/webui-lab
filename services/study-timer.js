@@ -14,12 +14,13 @@ export function createStudyTimerService(client) {
       .not('ended_at', 'is', null).eq('discarded', false).neq('mode', 'break');
   }
 
-  async function* completedPages(columns, userId, signal, range) {
+  async function* completedPages(columns, userId, signal, range, overlapsDay = false) {
     let lastId;
     while (true) {
       const query = completedSessions(columns).eq('user_id', userId)
         .order('id').limit(200).abortSignal(signal);
-      if (range) query.gte('ended_at', range.start).lt('ended_at', range.end);
+      if (overlapsDay) query.lt('started_at', range.end).gt('ended_at', range.start);
+      else if (range) query.gte('ended_at', range.start).lt('ended_at', range.end);
       if (lastId) query.gt('id', lastId);
       const { data, error } = await query;
       if (error) throw error;
@@ -93,6 +94,12 @@ export function createStudyTimerService(client) {
     total: (userId, signal) => sumCompleted(userId, signal),
     dailyTotal: (userId, range, signal) => sumCompleted(userId, signal, range),
     dailyTotals,
-    weeklyStatistics
+    weeklyStatistics,
+    async timeline(userId, range, signal) {
+      const sessions = [];
+      const columns = 'id,mode,course_name,todo_title,started_at,ended_at,focused_seconds';
+      for await (const page of completedPages(columns, userId, signal, range, true)) sessions.push(...page);
+      return sessions;
+    }
   };
 }

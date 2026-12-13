@@ -1,11 +1,51 @@
 import { taipeiCalendarDate, weekdays } from '../utils/schedule-dates.js';
 import { createOccurrenceLookup } from '../utils/schedule-occurrences.js';
-import { escapeHtml } from '../utils/html.js';
+import { taipeiStudyDay } from '../utils/study-dates.js';
+import { renderStudyTimeline, timelineEntries } from './study-timeline.js';
 
-export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, readCourses, readSchedules, readScheduleStatus, readExceptions, openLesson, openTodo }) {
+export function createCalendar({ document, clock, alert, readLocal, saveData, createTodo, readTodos, readCourses, readSchedules, readScheduleStatus, readExceptions, openLesson, openTodo, timerService }) {
   let currentCalendarDate = taipeiCalendarDate(clock.now());
   let currentView = 'week';
   let modalVersion = 0;
+  let owner;
+  let timelineDate;
+  let timelineSessions;
+  let timelineRequest;
+  let timelineError = false;
+  let paintTimeline;
+  let selectedHour = 8;
+
+  function resetTimeline() {
+    timelineRequest?.abort();
+    timelineRequest = null;
+    timelineDate = null;
+    timelineSessions = null;
+    timelineError = false;
+    paintTimeline = null;
+  }
+
+  async function refreshTimeline() {
+    if (!owner || !paintTimeline || !timelineDate) return;
+    timelineRequest?.abort();
+    const request = new AbortController();
+    timelineRequest = request;
+    timelineError = false;
+    paintTimeline();
+    const range = taipeiStudyDay(new Date(timelineDate + 'T00:00:00+08:00'));
+    try {
+      const sessions = await timerService.timeline(owner, range, request.signal);
+      if (timelineRequest !== request) return;
+      timelineSessions = sessions;
+    } catch {
+      if (timelineRequest !== request) return;
+      timelineError = true;
+    } finally {
+      if (timelineRequest === request) {
+        timelineRequest = null;
+        paintTimeline?.();
+      }
+    }
+  }
 
   function groupTodosByDate() {
     const byDate = new Map();
@@ -78,6 +118,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     const titleEl = document.getElementById('calendar-title');
     if (!container || !titleEl) return;
     container.innerHTML = '';
+    document.getElementById('calendar-add-event').hidden = currentView !== 'day';
+    if (currentView !== 'day') resetTimeline();
     renderViewButtons();
     document.getElementById('calendar-schedule-status').textContent = readScheduleStatus();
     const lessons = createOccurrenceLookup(readSchedules(), readCourses(), readExceptions());
@@ -311,40 +353,38 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
       container.append(section);
     }
 
-    const timeGridWrapper = document.createElement('div');
-    timeGridWrapper.className = 'bg-[#FDFBF7] rounded-xl border border-[#E3D5C8] shadow-sm overflow-y-auto max-h-[600px] relative';
-
-    let hoursHtml = '';
-    for (let hour = 0; hour < 24; hour++) {
-      const hourStr = String(hour).padStart(2, '0');
-      const timeLabel = `${hourStr}:00`;
-      const matchedEvents = calendarEvents.filter(e => e.date === dateStr && e.time.startsWith(hourStr));
-
-      hoursHtml += `
-        <div class="flex border-b border-[#E3D5C8] min-h-[60px] group hover:bg-[#F5EBE6]/30 transition cursor-pointer" data-date="${dateStr}" data-time="${timeLabel}">
-          <div class="w-20 py-2 pr-3 text-right text-xs text-stone-400 font-mono border-r border-[#E3D5C8]">${timeLabel}</div>
-          <div class="flex-grow p-2 relative flex flex-wrap gap-2 items-center">
-            ${matchedEvents.map(e => `
-              <div class="bg-[#8D7B68] text-white text-xs px-3 py-1.5 rounded-lg shadow-sm flex items-center space-x-2">
-                <i class="fa-solid fa-clock text-[10px]"></i>
-                <span class="font-bold">${escapeHtml(e.title)}</span>
-                <span class="text-[10px] opacity-75">(${e.repeat === 'weekly' || e.repeat === 'daily' ? '舊有重複標記，尚未展開' : '單次'})</span>
-              </div>
-            `).join('')}
-            <span class="text-[10px] text-stone-300 opacity-0 group-hover:opacity-150 transition">+ 點擊此時段新增行程</span>
-          </div>
-        </div>
-      `;
+    const changedDate = dateStr !== timelineDate;
+    if (changedDate) {
+      resetTimeline();
+      timelineDate = dateStr;
+      selectedHour = 8;
     }
+    const section = document.createElement('section');
+    section.className = 'study-timeline';
+    const heading = document.createElement('h3');
+    heading.textContent = '十分鐘學習計畫表';
+    const status = document.createElement('p');
+    status.setAttribute('role', 'status');
+    const retry = document.createElement('button');
+    retry.type = 'button';
+    retry.textContent = '重試讀取學習計時';
+    retry.addEventListener('click', refreshTimeline);
+    const plot = document.createElement('div');
+    section.append(heading, status, retry, plot);
+    container.append(section);
 
-    timeGridWrapper.innerHTML = `
-      <div class="p-3 bg-[#F5EBE6] border-b border-[#E3D5C8] text-xs font-bold text-[#4A3B32]">
-        💡 提示：點擊任一小時的時間軸空白處，即可快速新增該時段的課程或作業！
-      </div>
-      ${hoursHtml}
-    `;
-
-    container.appendChild(timeGridWrapper);
+    let renderedSessions;
+    paintTimeline = () => {
+      status.textContent = timelineError ? '無法讀取學習計時。' :
+        timelineRequest ? '正在讀取學習計時…' : '';
+      retry.hidden = !timelineError;
+      if (renderedSessions === timelineSessions) return;
+      renderedSessions = timelineSessions;
+      const entries = timelineEntries(dateStr, classes, matchedTodos, timelineSessions ?? [], calendarEvents);
+      renderStudyTimeline(document, plot, entries, selectedHour, hour => { selectedHour = hour; });
+    };
+    if (changedDate && owner) void refreshTimeline();
+    else paintTimeline();
   }
 
   function appendLessons(container, lessons) {
@@ -454,9 +494,8 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
   }
 
   const container = document.getElementById('calendar-view-container');
-  container.addEventListener('click', event => {
-    const slot = event.target.closest('[data-date][data-time]');
-    if (slot && container.contains(slot)) openEventModalWithTime(slot.dataset.date, slot.dataset.time);
+  document.getElementById('calendar-add-event').addEventListener('click', () => {
+    openEventModalWithTime(currentCalendarDate.toISOString().slice(0, 10), '');
   });
   document.getElementById('modal-event-type').addEventListener('change', updateEventFields);
   document.getElementById('event-form').addEventListener('submit', handleEventSubmit);
@@ -464,12 +503,25 @@ export function createCalendar({ document, clock, alert, readLocal, saveData, cr
     button.addEventListener('click', closeEventModal);
   }
 
-  function clear() {
+  function clear(userId) {
+    resetTimeline();
+    owner = userId;
     closeEventModal();
+    document.getElementById('calendar-add-event').hidden = true;
     currentCalendarDate = taipeiCalendarDate(clock.now());
     currentView = 'week';
     container.replaceChildren();
   }
 
-  return { render: renderCalendar, clear };
+  function invalidateTimeline() {
+    if (!paintTimeline) return;
+    void refreshTimeline();
+  }
+
+  function open() {
+    renderCalendar();
+    if (!timelineRequest) invalidateTimeline();
+  }
+
+  return { render: renderCalendar, open, clear, invalidateTimeline };
 }

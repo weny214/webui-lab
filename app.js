@@ -84,7 +84,7 @@ export function initializeApp({
     document, clock, alert, readLocal: local.read, saveData, createTodo: todos.create,
     readTodos: todos.read, readCourses: courses.read, readSchedules: schedules.read,
     readScheduleStatus: schedules.readStatus, readExceptions: exceptions.read,
-    openLesson: exceptions.open, openTodo
+    openLesson: exceptions.open, openTodo, timerService
   });
   const pomodoro = createPomodoro({
     document, clock, service: timerService, newId: newTimerId, confirm: window.confirm.bind(window),
@@ -94,13 +94,14 @@ export function initializeApp({
       void dailyGoal.refresh(true);
       void heatmap.refresh(true);
       void statistics.refresh(true);
+      calendar.invalidateTimeline();
     }
   });
   const navigation = createNavigation({
     document, window,
     onTabChange(tab) {
       currentTab = tab;
-      if (tab === 'calendar') calendar.render();
+      if (tab === 'calendar') calendar.open();
       if (tab === 'pomodoro') pomodoro.open();
       if (tab === 'dashboard') {
         void focusTotal.refresh();
@@ -156,7 +157,7 @@ export function initializeApp({
     if (id === currentUserId) return;
     currentUserId = id;
 
-    calendar.clear();
+    calendar.clear(id);
     local.load(id);
     const totalLoading = focusTotal.setUser(id);
     const goalLoading = dailyGoal.setUser(id);
