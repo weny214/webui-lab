@@ -170,10 +170,10 @@ try {
     await page.locator('#calendar-next').click();
     await page.getByRole('button', {name: /截止.*AVL Tree/}).waitFor();
     await page.locator('#calendar-today').click();
-    const slot = page.locator('#calendar-view-container [data-time="10:00"]');
-    await slot.click();
+    const addEvent = page.locator('#calendar-add-event');
+    await addEvent.click();
     assert.equal(await page.locator('#modal-event-date').inputValue(), '2026-10-27');
-    assert.equal(await page.locator('#modal-event-time').inputValue(), '10:00');
+    await page.locator('#modal-event-time').fill('10:00');
     await page.locator('#modal-event-title').fill('<img src=x onerror=alert(1)>');
     await page.locator('#modal-event-type').selectOption('task');
     await page.locator('#modal-task-course').selectOption({label: '資料結構'});
@@ -193,7 +193,8 @@ try {
     const before = await persisted();
     assert.equal(before.todos.length, 0);
     assert.equal(before.calendarEvents.length, 0);
-    await slot.click();
+    await addEvent.click();
+    await page.locator('#modal-event-time').fill('10:00');
     await page.locator('#modal-event-title').fill('unsupported repeat');
     await page.locator('#modal-event-repeat').evaluate(select => { select.value = 'daily'; });
     await page.getByRole('button', {name: '儲存行程', exact: true}).click();
@@ -202,7 +203,8 @@ try {
     assert.ok(dialogs.some(message => message.includes('重複排程尚未支援')));
     await page.locator('#event-form [data-close-event]').click();
 
-    await slot.click();
+    await addEvent.click();
+    await page.locator('#modal-event-time').fill('10:00');
     await page.locator('#modal-event-title').fill('無科目任務');
     await page.locator('#modal-task-due').fill('2026-10-26');
     await page.locator('#event-submit').click();

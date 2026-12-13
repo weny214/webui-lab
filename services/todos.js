@@ -9,6 +9,7 @@ function toTodo(row) {
     dueTime: row.due_time?.replace(/^([0-9]{2}:[0-9]{2}):00$/, '$1'),
     plannedDate: row.planned_date,
     time: row.planned_time?.slice(0, 5),
+    plannedTime: row.planned_time?.replace(/^([0-9]{2}:[0-9]{2}):00$/, '$1'),
     estimatedMinutes: row.estimated_minutes,
     completed: row.completed,
     legacySourceId: row.legacy_source_id,
