@@ -8,6 +8,8 @@ import { createScheduleExceptionService } from './services/schedule-exceptions.j
 import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
 import { createDailyStudyGoalService } from './services/daily-study-goals.js';
+import { createDDayService } from './services/d-day-countdowns.js';
+import { createDDayCountdowns } from './features/d-day-countdowns.js';
 import { createDailyStudyGoal } from './features/daily-study-goal.js';
 import { createStudyHeatmap } from './features/study-heatmap.js';
 import { createStudyStatistics } from './features/study-statistics.js';
@@ -29,6 +31,7 @@ export function initializeApp({
   exceptionService = createScheduleExceptionService(client),
   timerService = createStudyTimerService(client),
   goalService = createDailyStudyGoalService(client),
+  dDayService = createDDayService(client),
   newTimerId = () => window.crypto.randomUUID(),
   storage,
   clock = {
@@ -46,12 +49,16 @@ export function initializeApp({
   const dailyGoal = createDailyStudyGoal({ document, clock, service: goalService, timerService });
   const heatmap = createStudyHeatmap({ document, clock, timerService });
   const statistics = createStudyStatistics({ document, clock, timerService });
+  const countdowns = createDDayCountdowns({
+    document, clock, service: dDayService, readCourses: () => courses.read(), confirm: window.confirm.bind(window)
+  });
   const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
     openSchedule: id => schedules.open(id),
     onChange() {
       schedules.render();
+      countdowns.coursesChanged();
       todos.renderCourses();
       pomodoro.renderCourses();
       renderStudyViews();
@@ -161,6 +168,7 @@ export function initializeApp({
     local.load(id);
     const totalLoading = focusTotal.setUser(id);
     const goalLoading = dailyGoal.setUser(id);
+    const countdownLoading = countdowns.setUser(id);
     const heatmapLoading = heatmap.setUser(id);
     const statisticsLoading = statistics.setUser(id);
     navigation.switchTab('dashboard');
@@ -169,7 +177,7 @@ export function initializeApp({
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
     const timerLoading = pomodoro.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading, heatmapLoading, statisticsLoading]);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading, heatmapLoading, statisticsLoading, countdownLoading]);
   }
 
   auth.render(null);
