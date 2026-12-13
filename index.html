@@ -182,6 +182,30 @@
                 <button id="weekly-stats-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取本週學習統計</button>
             </section>
 
+            <section class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-labelledby="d-day-heading">
+                <div class="flex flex-wrap justify-between items-center gap-2">
+                    <h3 id="d-day-heading" class="font-bold">D-Day 倒數</h3>
+                    <button id="d-day-add" type="button" disabled class="border rounded px-3 py-2">新增倒數</button>
+                </div>
+                <form id="d-day-form" hidden class="flex flex-wrap items-end gap-2">
+                    <label class="text-sm">名稱
+                        <input id="d-day-title" required maxlength="100" class="block max-w-full border rounded p-2">
+                    </label>
+                    <label class="text-sm">目標日期
+                        <input id="d-day-date" type="date" required min="0001-01-01" max="9999-12-31" class="block border rounded p-2">
+                    </label>
+                    <label class="text-sm">科目（選填）
+                        <select id="d-day-course" class="block max-w-full border rounded p-2"></select>
+                    </label>
+                    <button id="d-day-save" type="submit" class="rounded bg-[#6c5948] text-white px-3 py-2">儲存倒數</button>
+                    <button id="d-day-cancel" type="button" class="border rounded px-3 py-2">取消</button>
+                </form>
+                <p id="d-day-status" class="text-sm" role="status"></p>
+                <button id="d-day-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取倒數</button>
+                <p id="d-day-empty" hidden class="text-sm">尚未設定倒數。</p>
+                <ul id="d-day-list" class="d-day-list"></ul>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">

@@ -129,6 +129,7 @@ function mountApp(initializeApp, { courseService, scheduleService, exceptionServ
     scheduleService: scheduleService || { list: async () => [] },
     exceptionService: exceptionService || { list: async () => [] },
     todoService: todoService || { list: async () => [] },
+    dDayService: { list: async () => [] },
     goalService: goalService || {
       read: async (id, date) => goals.get(id + date) ?? null,
       async save(id, date, minutes) { goals.set(id + date, minutes); return minutes; }
