@@ -1,0 +1,4 @@
+project_id = "study-hub"
+
+[functions.line-course-import]
+verify_jwt = false

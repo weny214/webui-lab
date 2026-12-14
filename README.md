@@ -173,6 +173,25 @@ psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 \
 
 已套用 009 的環境接著套用 [010_study_journal.sql](supabase/migrations/010_study_journal.sql)。空白隔離環境依序套用 001–010。
 
+### 5A LINE 帳號綁定與課程文字匯入
+
+在 LINE 官方帳號的私聊傳送「綁定」，開啟連結並登入 Study Hub，再按「繼續 LINE 綁定」。LINE 完成配對後，回總覽重新讀取狀態。Study Hub 帳號與 LINE 帳號同一時間只能一對一綁定，總覽可解除綁定。連結有效約 9 分鐘，完成配對的 nonce 只能使用一次。
+
+以固定文字格式匯入一門課及 1–12 組時段。教師和教室可省略，每組時段可覆寫教室。已有同名課程時，先選擇要加入的課程或另建，加入既有課程會沿用原教師與教室。預覽保留 10 分鐘，撞課情況或同名選擇變動時會再提供預覽。只有確認後才會寫入，任一時段重複會回滾整筆交易。解除綁定會使先前的預覽失效。
+
+```text
+匯入課程｜資料結構
+教師｜王老師
+教室｜資工系館 301
+日期｜2026-09-07 ~ 2027-01-08
+時段｜週二 09:00–12:00
+時段｜週四 14:00–16:00｜資訊實驗室
+```
+
+隔離環境先套用 [011_line_course_import.sql](supabase/migrations/011_line_course_import.sql)。Edge Function 名稱為 `line-course-import`。在獨立測試管道設定 webhook 前，將 `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN` 和含 GitHub Pages 子路徑的 `STUDYHUB_WEB_URL` 設於伺服器端。函式使用 Supabase 的 `SUPABASE_URL` 和 `SUPABASE_SERVICE_ROLE_KEY`。LINE 不會帶 Supabase JWT，函式依原始位元組驗證 LINE 簽章後才處理私聊事件。 [LINE 帳號綁定](https://developers.line.biz/en/docs/messaging-api/linking-accounts/) · [LINE webhook 簽章](https://developers.line.biz/en/docs/messaging-api/verify-webhook-signature/)
+
+LINE 重送由 `webhookEventId` 去重。若資料庫已處理但 LINE 未送達回覆，重送不會重複執行，使用者可查看網站資料或傳送新指令。未來的匯入入口可沿用正規化的課程資料、撞課檢查與交易寫入函式，並建立自己的預覽身分驗證。
+
 ## 2. 本機執行
 
 用 VS Code Live Server 開啟專案根目錄，或在根目錄執行：
@@ -414,6 +433,33 @@ node tests/daily-study-goal-upgrade-browser.cjs
 沿用隔離 Supabase 與測試網址設定，將 `STUDYHUB_TEST_DB_CONTAINER` 指向隔離資料庫容器，再執行 `node tests/study-journal-browser.cjs`。腳本也會延後日期讀取及儲存回應，確認切換日期或帳號後畫面仍顯示目前的資料。
 
 從既有 009 重跑升級驗收時，使用一個已套用 001–009 的隔離環境，再執行 `STUDYHUB_TEST_UPGRADE_010=1 node tests/study-journal-browser.cjs`。腳本會先寫入課程、待辦、學習計時、每日目標與 D-Day，只套用 010 並比對完整資料列，再以一般帳號執行瀏覽器驗收。
+
+### 5A LINE 課程匯入
+
+1. 在已套用 011 的隔離 Supabase，沿用前述本機網站、Chromium 與測試 API 設定。另在測試終端機設定 `STUDYHUB_TEST_SERVICE_ROLE_KEY` 為隔離專案的伺服器金鑰，執行 `node tests/line-course-import-browser.cjs`。測試由替身簽署事件並模擬 LINE API，透過真實隔離 Auth 和 Data API 寫入。
+2. 若有獨立 LINE 測試管道，使用該管道的官方帳號傳送「綁定」，由網站登入並繼續綁定。回網站核對狀態，傳送範例文字預覽。先取消，再重新送出並確認。
+3. 在同一個帳號新增一門同名課程，再傳送匯入文字。依教師、教室和課程 ID 前綴辨認要加入的課程，或選另建。重複點選確認，核對時段只寫入一次。
+4. 重新載入網站，核對課程管理、行事曆及待辦科目選單。解除綁定後再傳送文字，確認 Bot 引導重新綁定。另一帳號應只看見自己的課程。
+
+#### 010 → 011 升級與 LINE 替身
+
+在全新的隔離庫先套用 001–010，沿用前述測試網站與 API 設定。將 `STUDYHUB_TEST_DB_CONTAINER` 指向隔離 PostgreSQL 容器，再執行 `STUDYHUB_TEST_UPGRADE_011=1 node tests/line-course-import-browser.cjs`。腳本建立八類既有資料，只套用 011，比對完整資料列及權限，再執行 LINE 替身驗收。容器設定也啟用過期及交易回滾案例。
+
+#### 獨立 LINE 管道的實測順序
+
+1. 在隔離 Supabase 套用 001–011，建立可登入的測試帳號。將測試站副本的 `config/supabase.js` 指向同一個隔離專案 URL 與公開金鑰，並在該專案 Auth 的 Redirect URLs 加入測試站完整路徑，例如 `https://<test-site-host>/<test-path>/`。實際手機須能開啟這個 HTTPS 網址。
+2. 建立獨立 LINE Messaging API 管道，從該管道取得 Channel Secret 與 Channel Access Token。只在隔離專案的 Edge Function Secrets 設定以下變數。
+
+| 變數 | 設定位置與占位值 |
+| --- | --- |
+| `LINE_CHANNEL_SECRET` | 隔離 Edge Secrets，`<test-channel-secret>` |
+| `LINE_CHANNEL_ACCESS_TOKEN` | 隔離 Edge Secrets，`<test-channel-access-token>` |
+| `STUDYHUB_WEB_URL` | 隔離 Edge Secrets，`https://<test-site-host>/<test-path>/`。Bot 會在這個 URL 上附加綁定請求 ID。 |
+| `SUPABASE_URL` | 隔離 Edge Function 執行環境提供，`https://<test-project-ref>.supabase.co` |
+| `SUPABASE_SERVICE_ROLE_KEY` | 隔離 Edge Function 執行環境提供，`<isolated-service-role-key>` |
+
+3. 將 `line-course-import` Edge Function 部署至隔離專案，沿用 `supabase/config.toml` 的 webhook 設定。在**獨立 LINE 管道**把 webhook 設為 `https://<test-project-ref>.supabase.co/functions/v1/line-course-import`，先按 Verify 再啟用 webhook。
+4. 加入測試官方帳號為好友，私聊傳送「綁定」。登入測試網站並繼續 LINE 綁定，回到網站重新讀取狀態。貼上本節上方的課程範例，先按取消確認網站沒有新增，再重新送出並確認，預期只新增一門課及兩組時段。再傳送相同課名，確認 Bot 要求明確選擇。解除綁定後點擊先前預覽並再傳送文字，預期 Bot 引導重新綁定，原預覽不會匯入。
 
 ## 7. AI 協作紀錄
 

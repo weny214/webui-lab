@@ -9,6 +9,7 @@ import { createScheduleExceptions } from './features/schedule-exceptions.js';
 import { createSchedules } from './features/schedules.js';
 import { createDailyStudyGoalService } from './services/daily-study-goals.js';
 import { createStudyJournalService } from './services/study-journal.js';
+import { createLineBinding } from './features/line-binding.js';
 import { createStudyJournal } from './features/study-journal.js';
 import { createDDayService } from './services/d-day-countdowns.js';
 import { createDDayCountdowns } from './features/d-day-countdowns.js';
@@ -58,6 +59,7 @@ export function initializeApp({
   const journal = createStudyJournal({
     document, clock, service: journalService, timerService, confirm: window.confirm.bind(window)
   });
+  const lineBinding = createLineBinding({ document, client, location: window.location, confirm: window.confirm.bind(window) });
   const focusTotal = createDashboardFocusTotal(document, timerService);
   const courses = createCourses({
     document, courseService, confirm: window.confirm.bind(window),
@@ -177,6 +179,7 @@ export function initializeApp({
     const goalLoading = dailyGoal.setUser(id);
     const countdownLoading = countdowns.setUser(id);
     const journalLoading = journal.setUser(id);
+    const lineLoading = lineBinding.setUser(id);
     const heatmapLoading = heatmap.setUser(id);
     const statisticsLoading = statistics.setUser(id);
     navigation.switchTab('dashboard');
@@ -185,7 +188,7 @@ export function initializeApp({
     const scheduleLoading = schedules.setUser(user);
     const exceptionLoading = exceptions.setUser(user);
     const timerLoading = pomodoro.setUser(user);
-    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading, heatmapLoading, statisticsLoading, countdownLoading, journalLoading]);
+    await Promise.all([courses.setUser(user), todos.setUser(user), scheduleLoading, exceptionLoading, timerLoading, totalLoading, goalLoading, heatmapLoading, statisticsLoading, countdownLoading, journalLoading, lineLoading]);
   }
 
   auth.render(null);
