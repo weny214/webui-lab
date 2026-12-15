@@ -1,6 +1,6 @@
 const weekdays = '日一二三四五六';
 const uuid = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
-const help = '請傳送以下格式（教師、教室可省略）：\n匯入課程｜資料結構\n教師｜王老師\n教室｜資工系館 301\n日期｜2026-09-07 ~ 2027-01-08\n時段｜週二 09:00–12:00\n時段｜週四 14:00–16:00｜資訊實驗室';
+const help = '請傳送以下格式（教師、教室可省略）：\n匯入課程｜資料結構\n教師｜王老師\n教室｜資工系館 301\n日期｜2026-09-07 ~ 2027-01-08\n時段｜週二 09:00–12:00\n時段｜週四 14:00–16:00｜資訊實驗室\n\n也可傳送「待辦｜任務名稱」或「作業｜課程名稱｜任務名稱」。可另加「計畫日｜YYYY-MM-DD」與「截止日｜YYYY-MM-DD」。';
 
 function dateValid(value) {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || value.startsWith('0000')) return false;
@@ -47,6 +47,27 @@ export function parseImport(text) {
   return draft;
 }
 
+export function parseTask(text) {
+  const [heading, ...lines] = text.trim().split(/\r?\n/).map(line => line.trim()).filter(Boolean);
+  const [kind, ...fields] = heading.split('｜').map(part => part.trim());
+  const assignment = kind === '作業';
+  const title = fields.at(-1);
+  if ((!assignment && kind !== '待辦') || fields.length !== (assignment ? 2 : 1) ||
+      !title || [...title].length > 200 || (assignment && (!fields[0] || [...fields[0]].length > 100))) {
+    throw new Error('請提供有效的課程及任務名稱，任務名稱最多 200 字。');
+  }
+  const task = { title, course_name: assignment ? fields[0] : null, planned_date: null, due_date: null };
+  for (const line of lines) {
+    const [label, date, ...extra] = line.split('｜').map(part => part.trim());
+    const field = label === '計畫日' ? 'planned_date' : label === '截止日' ? 'due_date' : null;
+    if (!field || task[field] || extra.length || !dateValid(date ?? '')) {
+      throw new Error('計畫日與截止日可各填一次，日期格式為 YYYY-MM-DD。');
+    }
+    task[field] = date;
+  }
+  return task;
+}
+
 export function actionFor(event) {
   if (event.type === 'accountLink') {
     const { result, nonce } = event.link ?? {};
@@ -68,6 +89,7 @@ export function actionFor(event) {
   if (event.type !== 'message' || event.message?.type !== 'text') return null;
   const text = event.message.text.trim();
   if (text === '綁定') return ['bind', {}];
+  if (/^(待辦|作業)｜/.test(text)) return ['task_preview', parseTask(text)];
   return text.startsWith('匯入課程') ? ['preview', parseImport(text)] : ['help', {}];
 }
 
@@ -82,41 +104,51 @@ export function messageFor(result, page = 0) {
     linked: 'Study Hub 已綁定。\n' + help,
     link_failed: '綁定未完成。若已有綁定，請先在 Study Hub 解除；否則請再傳「綁定」。',
     help,
-    expired: '這份預覽已失效或已處理。請重新傳送課程文字。',
+    expired: '這份預覽已失效或已處理。請重新傳送匯入文字。',
+    task_course_missing: '找不到此名稱的有效課程。請核對課程名稱，或在 Study Hub 新增課程後再試。',
+    task_imported: '已新增任務。重新載入 Study Hub 即可查看待辦。',
     cancelled: '已取消匯入。',
     imported: '已匯入。重新載入 Study Hub 即可查看課程與時段。',
     duplicate_slot: '所選課程已有相同時段，整次匯入未儲存。請取消並修改匯入文字。',
     invalid: '匯入資料未通過驗證，整次匯入未儲存。'
   };
-  if (result.kind !== 'preview') return { type: 'text', text: simple[result.kind] ?? help };
+  if (!['preview', 'task_preview'].includes(result.kind)) return { type: 'text', text: simple[result.kind] ?? help };
   const { id, payload, warnings, choices, choice, revision } = result;
   const pageSize = 6;
   const current = Math.max(0, Math.min(Math.floor(page), Math.ceil(choices.length / pageSize) - 1));
   const visible = choices.slice(current * pageSize, (current + 1) * pageSize);
   const chosen = choices.find(row => row.id === choice);
-  const lines = [
+  const isTask = result.kind === 'task_preview';
+  const lines = isTask ? [
+    payload.course_name ? '作業預覽' : '待辦預覽', payload.title,
+    ...(payload.course_name ? ['科目：' + payload.course_name] : []),
+    '計畫日：' + (payload.planned_date ?? '未設定'),
+    '截止日：' + (payload.due_date ?? '未設定')
+  ] : [
     '課程匯入預覽', payload.name, payload.starts_on + ' ~ ' + payload.ends_on,
     ...[payload.teacher && '教師：' + payload.teacher, payload.classroom && '教室：' + payload.classroom].filter(Boolean),
     ...payload.slots.map(slot => '週' + weekdays[slot.weekday] + ' ' + slot.start_time + '–' + slot.end_time +
       (slot.classroom ? '｜' + slot.classroom : ''))
   ];
-  if (warnings.length) {
+  if (warnings?.length) {
     const names = [...new Set(warnings.map(warning => warning.name))];
     lines.push('撞課提醒：' + names.slice(0, 6).join('、') + (names.length > 6 ? ' 等' + names.length + '項' : ''));
   }
   const identify = row => [row.name, row.teacher, row.classroom, row.id.slice(0, 8)].filter(Boolean).join('｜');
   const items = [];
   if (choice) {
-    lines.push(chosen ? '加入既有課程：' + identify(chosen) + '（沿用原課程資料）' : '另建一門課程');
+    if (isTask) {
+      if (chosen) lines.push('指定科目：' + identify(chosen));
+    } else lines.push(chosen ? '加入既有課程：' + identify(chosen) + '（沿用原課程資料）' : '另建一門課程');
     items.push(postback('確認匯入', 'confirm', id, { revision }));
-  } else lines.push('找到同名課程，請選擇要加入的課程或另建。');
+  } else lines.push(isTask ? '請選擇要指定的科目。' : '找到同名課程，請選擇要加入的課程或另建。');
 
   visible.forEach((row, index) => {
     const number = current * pageSize + index + 1;
     lines.push(number + '．' + identify(row));
     items.push(postback('選擇 ' + number, 'choose', id, { choice: row.id }));
   });
-  if (choices.length) items.push(postback('另建課程', 'choose', id, { choice: 'new' }));
+  if (!isTask && choices.length) items.push(postback('另建課程', 'choose', id, { choice: 'new' }));
   if (current > 0) items.push(postback('上一頁', 'show', id, { page: current - 1 }));
   if ((current + 1) * pageSize < choices.length) items.push(postback('下一頁', 'show', id, { page: current + 1 }));
   items.push(postback('取消', 'cancel', id));

@@ -54,11 +54,17 @@ function verifyUpgrade(owner) {
 
 async function main() {
   assert.ok(site && api && anon && serviceKey, 'Provide isolated Supabase and server test credentials.');
-  const { createWebhook, parseImport } = await import('../supabase/functions/line-course-import/protocol.mjs');
+  const { createWebhook, parseImport, parseTask } = await import('../supabase/functions/line-course-import/protocol.mjs');
   assert.equal(parseImport(sample).slots.length, 2);
   assert.throws(() => parseImport(sample.replace('2026-09-07', '2026-02-30')), /日期/);
   assert.throws(() => parseImport(sample + '\n時段｜週二 09:00–12:00'), /重複/);
   assert.throws(() => parseImport(sample.replace('09:00–12:00', '24:00–24:01')), /時段/);
+  const testTasks = process.env.STUDYHUB_TEST_LINE_TASKS === '1';
+  if (testTasks) {
+    assert.throws(() => parseTask('待辦｜任務\n計畫日｜2026-02-29'), /日期/);
+    assert.throws(() => parseTask('待辦｜任務\n截止日｜2026-12-15\n截止日｜2026-12-16'), /各填一次/);
+    assert.equal(parseTask('待辦｜任務\n截止日｜2026-12-15').planned_date, null);
+  }
 
   async function apiRequest(path, token, method = 'GET', body) {
     const response = await fetch(api + path, {
@@ -76,6 +82,31 @@ async function main() {
     return { credentials, id: body.user.id, token: body.access_token };
   }
   const [a, b] = await Promise.all([signup(), signup()]);
+  let upgradeAccount;
+  if (process.env.STUDYHUB_TEST_UPGRADE_012 === '1') {
+    assert.ok(container);
+    upgradeAccount = { ...await signup(), line: 'U' + randomUUID().replaceAll('-', '') };
+    const vars = { owner: upgradeAccount.id, line: upgradeAccount.line };
+    assert.equal(sql("select to_regclass('studyhub_line.bindings') is not null and to_regprocedure('public.studyhub_line_event(text,text,text,jsonb)') is not null;"), 't');
+    assert.equal(sql("select exists (select 1 from information_schema.columns where table_schema='studyhub_line' and table_name='previews' and column_name='kind');"), 'f');
+    sql(String.raw`
+      insert into studyhub_line.bindings(user_id,line_id) values (:'owner',:'line');
+      insert into public.courses(user_id,name) values (:'owner','升級前課程') returning id as course \gset
+      insert into public.course_schedules(user_id,course_id,weekday,start_time,end_time,starts_on,ends_on)
+      values (:'owner',:'course',1,'09:00','10:00','2026-09-01','2027-01-08');
+      insert into public.todos(user_id,course_id,title,planned_date,due_date,completed)
+      values (:'owner',:'course','升級前待辦','2026-12-15','2026-12-16',true);
+    `, vars);
+    const tables = ['studyhub_line.bindings','public.courses','public.course_schedules','public.todos'];
+    const snapshot = () => tables.map(table => JSON.parse(sql(
+      "select coalesce(jsonb_agg(to_jsonb(t) order by to_jsonb(t)), '[]') from " + table +
+      " t where user_id = :'owner';", vars)));
+    const before = snapshot();
+    assert.deepEqual(before.map(rows => rows.length), [1, 1, 1, 1]);
+    sql(readFileSync('supabase/migrations/012_line_task_import.sql', 'utf8'));
+    assert.deepEqual(snapshot(), before);
+    console.log('PASS: 011 → 012 preserves existing binding, course, schedule and todo rows');
+  }
   if (process.env.STUDYHUB_TEST_UPGRADE_011 === '1') {
     verifyUpgrade((await signup()).id);
     let ready = await apiRequest('/rest/v1/rpc/studyhub_line_status', a.token, 'POST', {});
@@ -119,6 +150,25 @@ async function main() {
     const response = await deliver(JSON.stringify({ events: [value] }));
     assert.equal(response.status, 200);
     return replies.at(-1);
+  }
+  const action = (reply, label) => {
+    const item = reply.quickReply.items.find(item => item.action.label === label);
+    assert.ok(item, 'Missing reply action: ' + label);
+    return item.action.data;
+  };
+  const click = (user, data) => event(user, { type: 'postback', postback: { data } });
+  if (upgradeAccount) {
+    const { line: user, token } = upgradeAccount;
+    const confirm = async input => {
+      const preview = await send(text(user, input));
+      return send(click(user, action(preview, '確認匯入')));
+    };
+    assert.match((await confirm(sample)).text, /已匯入/);
+    assert.match((await confirm('待辦｜升級後待辦')).text, /已新增任務/);
+    assert.equal((await apiRequest('/rest/v1/course_schedules', token)).body.length, 3);
+    assert.equal((await apiRequest('/rest/v1/todos', token)).body.length, 2);
+    console.log('PASS: original binding confirms both 5A course import and 5B todo after upgrade');
+    replies.length = 0;
   }
   const body = JSON.stringify({ events: [text(lineA, '綁定')] });
   assert.equal((await deliver(body + '\n', sign(body))).status, 401);
@@ -180,12 +230,6 @@ async function main() {
     async function courses(account) {
       return (await apiRequest('/rest/v1/courses?order=created_at', account.token)).body;
     }
-    const action = (reply, label) => {
-      const item = reply.quickReply.items.find(item => item.action.label === label);
-      assert.ok(item, 'Missing reply action: ' + label);
-      return item.action.data;
-    };
-    const click = (user, data) => event(user, { type: 'postback', postback: { data } });
     const importEvent = text(lineA, sample);
     const preview = await send(importEvent);
     assert.match(preview.text, /資料結構[\s\S]*週二 09:00–12:00[\s\S]*週四 14:00–16:00｜資訊實驗室/);
@@ -275,6 +319,45 @@ async function main() {
     assert.match((await send(click(lineB, action(pending, '確認匯入')))).text, /失效/);
     assert.deepEqual(await courses(b), []);
 
+    if (testTasks) {
+      const tasks = async account => (await apiRequest('/rest/v1/todos?select=title,course_id,planned_date,due_date', account.token)).body;
+      const todo = await send(text(lineA, '待辦｜整理筆記'));
+      assert.match(todo.text, /待辦預覽.*整理筆記/s);
+      assert.deepEqual(await tasks(a), []);
+      const ok = click(lineA, action(todo, '確認匯入'));
+      const start = replies.length;
+      const attempts = await Promise.all([ok, click(lineA, ok.postback.data)].map(value =>
+        deliver(JSON.stringify({ events: [value] }))));
+      assert.deepEqual(attempts.map(response => response.status), [200, 200]);
+      assert.equal(replies.slice(start).filter(reply => /已新增任務/.test(reply.text)).length, 1);
+      await send(ok);
+      const cancel = await send(text(lineA, '待辦｜應取消\n計畫日｜2026-12-15'));
+      assert.match((await send(click(lineA, action(cancel, '取消')))).text, /已取消/);
+      assert.match((await send(click(lineA, action(cancel, '確認匯入')))).text, /失效/);
+      assert.match((await send(text(lineB, '作業｜資料結構｜越權作業'))).text, /找不到/);
+
+      const assignment = await send(text(lineA, '作業｜資料結構｜作業驗收\n計畫日｜2026-12-15\n截止日｜2026-12-16'));
+      assert.equal(assignment.quickReply.items.some(item => item.action.label === '確認匯入'), false);
+      const chosen = await send(click(lineA, action(assignment, '選擇 2')));
+      assert.match(chosen.text, /指定科目.*另一位教師/);
+      const confirmTask = action(chosen, '確認匯入');
+      assert.match((await send(click(lineB, confirmTask))).text, /失效/);
+      assert.match((await send(click(lineA, confirmTask))).text, /已新增任務/);
+      for (const input of ['待辦｜僅計畫\n計畫日｜2026-12-15', '待辦｜僅截止\n截止日｜2026-12-16']) {
+        const preview = await send(text(lineA, input));
+        assert.match((await send(click(lineA, action(preview, '確認匯入')))).text, /已新增任務/);
+      }
+      const saved = await tasks(a);
+      assert.equal(saved.length, 4);
+      for (const row of [
+        { title: '整理筆記', course_id: null, planned_date: null, due_date: null },
+        { title: '作業驗收', course_id: secondId, planned_date: '2026-12-15', due_date: '2026-12-16' },
+        { title: '僅計畫', course_id: null, planned_date: '2026-12-15', due_date: null },
+        { title: '僅截止', course_id: null, planned_date: null, due_date: '2026-12-16' }
+      ]) assert.deepEqual(saved.find(task => task.title === row.title), row);
+      assert.deepEqual(await tasks(b), []);
+    }
+
     await page.goto(site);
     await page.locator('#line-binding-state').getByText('LINE 已綁定。', { exact: true }).waitFor();
     await page.locator('#nav-courses').click();
@@ -292,17 +375,52 @@ async function main() {
       await page.locator(offset > 0 ? '#calendar-prev' : '#calendar-next').click();
     }
     await page.locator('#calendar-view-container').getByText('資料結構', { exact: true }).first().waitFor();
+    if (testTasks) {
+      const calendar = page.locator('#calendar-view-container');
+      await calendar.getByText(/計畫.*作業驗收/).waitFor();
+      await calendar.getByText(/截止.*作業驗收/).waitFor();
+      await calendar.getByText(/計畫.*僅計畫/).waitFor();
+      await calendar.getByText(/截止.*僅截止/).waitFor();
+    }
     await page.locator('#nav-todos').click();
     assert.equal(await page.locator('#todo-course option').filter({ hasText: '資料結構' }).count(), 3);
+    if (testTasks) {
+      await page.locator('#todo-list-container').getByText('整理筆記', { exact: true }).waitFor();
+      await page.locator('#todo-list-container').getByText('作業驗收', { exact: true }).waitFor();
+      console.log('PASS: task/assignment preview, cancel, replay, concurrent confirmation, ownership, distinct dates, calendar and todo reads');
+    }
+    const listTasks = async () => (await apiRequest('/rest/v1/todos?order=id', a.token)).body;
+    let oldTaskConfirmation;
+    let beforeUnlink;
+    if (testTasks) {
+      beforeUnlink = await listTasks();
+      const preview = await send(text(lineA, '作業｜資料結構｜等待封存'));
+      const chosen = await send(click(lineA, action(preview, '選擇 2')));
+      assert.match(chosen.text, /指定科目.*另一位教師/);
+      assert.equal((await apiRequest('/rest/v1/courses?id=eq.' + secondId, a.token, 'PATCH',
+        { deleted_at: new Date().toISOString() })).status, 200);
+      const reply = await send(click(lineA, action(chosen, '確認匯入')));
+      assert.match(reply.text, /請選擇/);
+      assert.equal(reply.quickReply.items.some(item => item.action.label === '確認匯入'), false);
+      assert.deepEqual(await listTasks(), beforeUnlink);
+      const pendingTask = await send(text(lineA, '待辦｜重新綁定後應失效'));
+      oldTaskConfirmation = action(pendingTask, '確認匯入');
+    }
     await page.locator('#nav-dashboard').click();
     page.once('dialog', dialog => dialog.accept());
     await button('解除 LINE 綁定').click();
     await page.locator('#line-binding-state').getByText(/尚未綁定/).waitFor();
     assert.match((await send(click(lineA, action(pending, '確認匯入')))).text, /完成綁定/);
+    if (testTasks) assert.match((await send(click(lineA, oldTaskConfirmation))).text, /完成綁定/);
     const relink = new URL((await send(text(lineA, '綁定'))).text.split('\n').at(-1)).searchParams.get('line_link');
     const restarted = await apiRequest('/rest/v1/rpc/studyhub_line_start', a.token, 'POST', { p_challenge: relink });
     assert.match((await send(event(lineA, { type: 'accountLink', link: { result: 'ok', nonce: restarted.body.nonce } }))).text, /已綁定/);
     assert.match((await send(click(lineA, action(pending, '確認匯入')))).text, /失效/);
+    if (testTasks) {
+      assert.match((await send(click(lineA, oldTaskConfirmation))).text, /失效/);
+      assert.deepEqual(await listTasks(), beforeUnlink);
+      console.log('PASS: archive after preview and unlink/relink reject stale task confirmations without writes');
+    }
     assert.equal((await courses(a)).length, 3);
     assert.deepEqual(errors, []);
   } finally {
