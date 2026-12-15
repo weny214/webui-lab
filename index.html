@@ -226,6 +226,15 @@
                 <button id="journal-retry" type="button" hidden class="border rounded px-3 py-2">重試讀取日記</button>
             </section>
 
+            <section class="bg-white p-5 rounded-xl shadow-sm border border-[#E3D5C8] space-y-2" aria-labelledby="line-binding-heading">
+                <h3 id="line-binding-heading" class="font-bold">LINE 課程匯入</h3>
+                <p id="line-binding-state" class="text-sm"></p>
+                <button id="line-binding-start" type="button" hidden class="border rounded px-3 py-2">繼續 LINE 綁定</button>
+                <button id="line-binding-unlink" type="button" hidden class="border rounded px-3 py-2">解除 LINE 綁定</button>
+                <button id="line-binding-refresh" type="button" class="border rounded px-3 py-2">重新讀取 LINE 綁定狀態</button>
+                <p id="line-binding-status" class="text-sm" role="status"></p>
+            </section>
+
             <!-- Quick Overview Lists -->
             <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div class="bg-white p-6 rounded-xl shadow-sm border border-[#E3D5C8]">
