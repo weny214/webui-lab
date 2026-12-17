@@ -9,7 +9,9 @@
 - 以 PostgreSQL grants + RLS 隔離帳號資料。
 - 新待辦寫入 Supabase，可選科目、計畫日、截止日和預估分鐘。一般行程仍按帳號存於本機。
 - 行事曆支援單次調課、停課與恢復原課表。
-- LINE 僅為規劃。
+- 5A 帳號綁定與課程匯入已合併。[PR #15](https://github.com/weny214/webui-lab/pull/15) 的真實 LINE 訊息使用隔離 Supabase。正式 webhook 尚待驗證。
+- 5B 待辦與作業匯入見 [PR #16](https://github.com/weny214/webui-lab/pull/16)。截至 2026-12-17 仍開啟，隔離環境使用 LINE 替身，未納入正式版。
+- [期末驗收表](docs/final-audit.md) 分列本機、隔離環境及正式站證據。
 - 舊本機待辦標示「本機」，仍可勾選及刪除，保留原儲存鍵 `studyhub_local_<user-id>`。可從待辦頁預覽並匯入。
 - 本機寫入成功後才更新清單與清空表單，失敗保留輸入與原資料。
 - 日檢視顯示當日待辦；每日／每週新增選項暫停使用，舊資料保留。
@@ -175,7 +177,7 @@ psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 \
 
 ### 5A LINE 帳號綁定與課程文字匯入
 
-在 LINE 官方帳號的私聊傳送「綁定」，開啟連結並登入 Study Hub，再按「繼續 LINE 綁定」。LINE 完成配對後，回總覽重新讀取狀態。Study Hub 帳號與 LINE 帳號同一時間只能一對一綁定，總覽可解除綁定。連結有效約 9 分鐘，完成配對的 nonce 只能使用一次。
+以下操作以已設定 webhook 的隔離測試環境為例。在 LINE 官方帳號的私聊傳送「綁定」，開啟連結並登入 Study Hub，再按「繼續 LINE 綁定」。LINE 完成配對後，回總覽重新讀取狀態。Study Hub 帳號與 LINE 帳號同一時間只能一對一綁定，總覽可解除綁定。連結有效約 9 分鐘，完成配對的 nonce 只能使用一次。
 
 以固定文字格式匯入一門課及 1–12 組時段。教師和教室可省略，每組時段可覆寫教室。已有同名課程時，先選擇要加入的課程或另建，加入既有課程會沿用原教師與教室。預覽保留 10 分鐘，撞課情況或同名選擇變動時會再提供預覽。只有確認後才會寫入，任一時段重複會回滾整筆交易。解除綁定會使先前的預覽失效。
 
@@ -191,6 +193,18 @@ psql "$STUDYHUB_ISOLATED_DB_URL" -v ON_ERROR_STOP=1 \
 隔離環境先套用 [011_line_course_import.sql](supabase/migrations/011_line_course_import.sql)。Edge Function 名稱為 `line-course-import`。在獨立測試管道設定 webhook 前，將 `LINE_CHANNEL_SECRET`、`LINE_CHANNEL_ACCESS_TOKEN` 和含 GitHub Pages 子路徑的 `STUDYHUB_WEB_URL` 設於伺服器端。函式使用 Supabase 的 `SUPABASE_URL` 和 `SUPABASE_SERVICE_ROLE_KEY`。LINE 不會帶 Supabase JWT，函式依原始位元組驗證 LINE 簽章後才處理私聊事件。 [LINE 帳號綁定](https://developers.line.biz/en/docs/messaging-api/linking-accounts/) · [LINE webhook 簽章](https://developers.line.biz/en/docs/messaging-api/verify-webhook-signature/)
 
 LINE 重送由 `webhookEventId` 去重。若資料庫已處理但 LINE 未送達回覆，重送不會重複執行，使用者可查看網站資料或傳送新指令。未來的匯入入口可沿用正規化的課程資料、撞課檢查與交易寫入函式，並建立自己的預覽身分驗證。
+
+### 環境變數設定位置
+
+[.env.example](.env.example) 只列設定名稱及占位值。GitHub Pages 不載入此檔，前端只在 `config/supabase.js` 設定公開 URL 和 publishable key。不要把填有秘密的檔案放進網站目錄。
+
+| 設定位置 | 變數與用途 |
+| --- | --- |
+| Supabase Edge Function Secrets | `LINE_CHANNEL_SECRET` 驗簽、`LINE_CHANNEL_ACCESS_TOKEN` 呼叫 LINE、`STUDYHUB_WEB_URL` 指向含子路徑的網站 HTTPS 網址 |
+| Supabase 函式執行環境提供 | `SUPABASE_URL` 與 `SUPABASE_SERVICE_ROLE_KEY` 供伺服器呼叫 RPC。後者不可交給瀏覽器 |
+| 隔離測試終端機 | `STUDYHUB_TEST_URL` 指測試網頁，`STUDYHUB_TEST_SUPABASE_URL` 和 `STUDYHUB_TEST_SUPABASE_KEY` 指隔離專案與公開金鑰。可選 `CHROMIUM_EXECUTABLE_PATH` 指向本機瀏覽器 |
+| 隔離測試程序 | `STUDYHUB_TEST_SERVICE_ROLE_KEY` 只供 LINE 測試腳本，`STUDYHUB_TEST_DB_CONTAINER` 指可重建的測試資料庫容器 |
+| 隔離升級測試終端機 | `STUDYHUB_TEST_UPGRADE_009`、`STUDYHUB_TEST_UPGRADE_010`、`STUDYHUB_TEST_UPGRADE_011` 分別控制倒數、日誌、LINE 升級測試。僅在對應前一版本的隔離庫將該項設為 1 |
 
 ## 2. 本機執行
 
