@@ -164,7 +164,11 @@ node tests/local-features-browser.cjs && node tests/navigation-browser.cjs
 8. HTTP／網路錯誤如何處理？
    如果 SDK 回傳 error，資料服務會拋出錯誤；若請求途中拋出例外，也會進入 write() 的 catch。畫面顯示「雲端待辦儲存失敗，請重試」，保留表單輸入。寫入成功才會清空表單。
 9. Frontend 與 API 的實際 Origin，是否跨來源？
-    前端是 https://weny214.github.io，API 是 https://qghxpfbucsmwppawcjbe.supabase.co。兩者主機名稱不同，所以是跨來源。/webui-lab/ 是前端路徑。
+    前端是
+   https://weny214.github.io
+   ，API 是
+    https://qghxpfbucsmwppawcjbe.supabase.co
+   。兩者主機名稱不同，所以是跨來源。/webui-lab/ 是前端路徑。
 10. 若為 CORS，應在哪一層確認設定？
     先在瀏覽器 Network 查看目的端的預檢與實際回應，再到回傳該 HTTP 標頭的服務層查設定。本案例直接連 Supabase Data API，所以先查 Supabase 端。正式驗收證明網站能讀寫，部分預檢仍回 Access-Control-Allow-Origin: *，來源限縮待確認。
 
