@@ -110,4 +110,12 @@ Playwright 與 Chromium 的安裝方式見 learning-log.md；單元測試本身�
 - 鍵盤操作、讀屏需求與實際裝置觸控。
 - 真實登入、登出與課程載入是否正常。
 
-自己的說明（待本人填寫）：Event／Listener／Function／DOM／UI／副作用／實測結果／commit hash。
+自己的說明：
+-原始需求:我希望使用者登入後，可以過導覽列的漢堡按鈕開關測欄。手機版預設收合，開啟以後已抽屜加遮罩顯示。桌機版預設展開，也可以手動收合，讓主內容區變寬。
+-Event:主要是件事漢堡按鈕的click。手機側欄開啟後，也可以點遮罩或關閉按鈕，透過keydown偵測Escape來關閉。
+-Listener:我在 core/navigation.js 的 createNavigation() 裡取得 #sidebar-toggle，並用 toggle.addEventListener('click', toggleSidebar) 綁定事件。按鈕本身定義在 index.html。
+-Function:點擊後先呼叫 toggleSidebar()，它把目前的 sidebarOpen 反轉，再交給 setSidebarOpen(!sidebarOpen) 更新畫面。開啟前也會檢查是否已登入。
+-DOM:#sidebar 透過 hidden 顯示或隱藏；#sidebar-backdrop 透過 hidden 控制手機版遮罩；#app-shell 加上或移除 sidebar-open class；#sidebar-toggle 更新 aria-expanded 和 aria-label，讓輔助技術知道選單目前是開啟還是關閉。
+-預期畫面變化:手機版點一下，側欄抽屜與遮罩出現；關閉後兩者消失。桌機版收合時，主內容區變寬，不會出現手機版的遮罩
+-副作用:手機版開啟抽屜後，如果背景仍能操作，使用者可能誤點其他按鈕；若關閉時焦點還停在已隱藏的側欄，鍵盤操作也可能中斷。程式用 inert 暫停背景互動，並在透過遮罩、關閉按鈕或 Escape 關閉時，把焦點交回漢堡按鈕。
+-實測結果:	我在用Chrome登入正式站，把畫面切到375px。點漢堡按鈕後，在 DevTools 的 Elements 中，aria-expanded 從false變成true。按 Escape 後，我看到true變成false。
