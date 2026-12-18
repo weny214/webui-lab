@@ -123,16 +123,15 @@ node tests/local-features-browser.cjs && node tests/navigation-browser.cjs
 
 請挑本次一個改善項目，以自己的文字填寫，不要直接把上方 AI 技術說明當成本人理解證據。
 
-- 原始需求：
-- 實際使用的 Prompt 與上下文：
-- Event：
-- Listener／綁定位置：
-- Function：
-- DOM target 與變化：
-- 預期 UI：
-- 可能副作用：
+- 原始需求：我希望使用者登入後，可以透過導覽列的漢堡按鈕開關側欄。手機版預設收合，開啟後以抽屜加遮罩顯示；桌機版預設展開，也可以手動收合，讓主內容區變寬。
+- Event：主要事件是漢堡按鈕的 click。手機側欄開啟後，也可以點遮罩或關閉按鈕，或透過 keydown 偵測 Escape 來關閉。
+- Listener／綁定位置：我在 core/navigation.js 的 createNavigation() 裡取得 #sidebar-toggle，並用 toggle.addEventListener('click', toggleSidebar) 綁定事件。按鈕本身定義在 index.html。
+- Function：點擊後先呼叫 toggleSidebar()，它把目前的 sidebarOpen 反轉，再交給 setSidebarOpen(!sidebarOpen) 更新畫面。開啟前也會檢查是否已登入。
+- DOM target 與變化：#sidebar 透過 hidden 顯示或隱藏；#sidebar-backdrop 透過 hidden 控制手機版遮罩；#app-shell 加上或移除 sidebar-open class；#sidebar-toggle 更新 aria-expanded 和 aria-label，讓輔助技術知道選單目前是開啟還是關閉。
+- 預期 UI：手機版點一下，側欄抽屜與遮罩出現；關閉後兩者消失。桌機版收合時，主內容區變寬，不會出現手機版的遮罩。
+- 可能副作用：	手機版開啟抽屜後，如果背景仍能操作，使用者可能誤點其他按鈕；若關閉時焦點還停在已隱藏的側欄，鍵盤操作也可能中斷。程式用 inert 暫停背景互動，並在透過遮罩、關閉按鈕或 Escape 關閉時，把焦點交回漢堡按鈕。
 - 親自執行的步驟與結果：
-- Git commit hash：
+- Git commit hash：我用Chrome登入正式站，把畫面切到375px。點漢堡按鈕後，我看到再開啟和關閉時，在 DevTools 的 Elements 中，aria-expanded 從false變成true。按 Escape 後，我看到Elements 中，aria-expanded 從true變成false。
 
 ## 6. W06：從現有課程 API 練習追蹤
 
@@ -149,15 +148,25 @@ node tests/local-features-browser.cjs && node tests/navigation-browser.cjs
 待填 Review：
 
 1. SDK／fetch 呼叫位於哪個函式？
+   services/todos.js 的 createTodoService() 回傳 create(values, userId)。這個方法呼叫 client.from('todos').insert(...).select(columns).single()。
 2. 哪個事件觸發？
+   我按下「新增任務」，觸發表單的 submit。事件處理器先執行 preventDefault() 避免表單造成整頁重整，再呼叫 save() 驗證輸入。新增模式下，save() 透過 write() 呼叫 service.create()。
 3. 實際 HTTP method？
+   	新增是 POST /rest/v1/todos，正式驗收回 201 Created。如果 Network 另外出現 OPTIONS，那是瀏覽器的 CORS 預檢。
 4. Authentication 如何提供？
+   前端 SDK 使用 Supabase 公開金鑰作為 apikey。登入後，SDK 用 session 的 access token 提供 Authorization: Bearer …。資料庫再由 RLS 檢查 auth.uid() 是否符合該筆資料的 user_id。
 5. Response 格式？
+    	HTTP 成功回應是 JSON。程式用 .select(columns).single() 要求回傳一筆新增結果，例如 id、title、course_id、planned_date、due_date。JavaScript 端從 SDK 結果取出 { data, error }。
 6. 誰處理回傳資料？
+   create() 先檢查 error，成功後把 data 交給 toTodo()，將資料庫欄位轉成前端使用的待辦物件，例如把 title 轉成 text。
 7. 誰更新 DOM？
+   write() 成功後，saveRow() 先更新前端資料，再透過 onChange() 呼叫 app.js 的 renderStudyViews()。待辦的 render() 更新清單與筆數，總覽也會更新。如果目前在行事曆頁，便重繪行事曆。
 8. HTTP／網路錯誤如何處理？
+   如果 SDK 回傳 error，資料服務會拋出錯誤；若請求途中拋出例外，也會進入 write() 的 catch。畫面顯示「雲端待辦儲存失敗，請重試」，保留表單輸入。寫入成功才會清空表單。
 9. Frontend 與 API 的實際 Origin，是否跨來源？
+    前端是 https://weny214.github.io，API 是 https://qghxpfbucsmwppawcjbe.supabase.co。兩者主機名稱不同，所以是跨來源。/webui-lab/ 是前端路徑。
 10. 若為 CORS，應在哪一層確認設定？
+    先在瀏覽器 Network 查看目的端的預檢與實際回應，再到回傳該 HTTP 標頭的服務層查設定。本案例直接連 Supabase Data API，所以先查 Supabase 端。正式驗收證明網站能讀寫，部分預檢仍回 Access-Control-Allow-Origin: *，來源限縮待確認。
 
 Debug 紀錄：日期、操作、預期、實際回應、判斷層級、原因、處理方式、重測結果。
 
