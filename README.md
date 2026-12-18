@@ -9,7 +9,7 @@
 - 以 PostgreSQL grants + RLS 隔離帳號資料。
 - 新待辦寫入 Supabase，可選科目、計畫日、截止日和預估分鐘。一般行程仍按帳號存於本機。
 - 行事曆支援單次調課、停課與恢復原課表。
-- 5A 帳號綁定與課程匯入已合併。[PR #15](https://github.com/weny214/webui-lab/pull/15) 的真實 LINE 訊息使用隔離 Supabase。正式 webhook 尚待驗證。
+- 5A 帳號綁定與課程匯入已合併。[PR #15](https://github.com/weny214/webui-lab/pull/15) 的真實 LINE 訊息使用隔離 Supabase。依本人回報，2026-12-17 正式 5A webhook 已通過綁定與課程匯入實測。
 - 5B 待辦與作業匯入見 [PR #16](https://github.com/weny214/webui-lab/pull/16)。截至 2026-12-17 仍開啟，隔離環境使用 LINE 替身，未納入正式版。
 - [期末驗收表](docs/final-audit.md) 分列本機、隔離環境及正式站證據。
 - 舊本機待辦標示「本機」，仍可勾選及刪除，保留原儲存鍵 `studyhub_local_<user-id>`。可從待辦頁預覽並匯入。

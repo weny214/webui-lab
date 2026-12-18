@@ -1,4 +1,4 @@
-# Study Hub 期末驗收｜2026-12-17
+# Study Hub 期末驗收｜2026-12-17（2026-12-18 補驗）
 
 依本人指定的桌面「web程式設計/web.md」W11（3340–3576）、W12（3577–3860），再回查 W01–W10。以下行號以docs/final-audit 的 69d0515 為準。已實測通過只適用於該列寫明的環境。缺項包含缺少交件證據，教材練習不列入產品分母。
 
@@ -39,8 +39,12 @@
 - 首次載入登入頁有 1 則 Tailwind CDN 警告和 1 則未分類 Console error，未取得原因。登入開始後至流程結束，4 次整頁重整各出現 1 則 Tailwind 警告，未觀察到新的 Console error、未捕捉的頁面例外或失敗請求。
 - 所見請求均走 HTTPS。登入後主要 API 狀態見表，未見 4xx、5xx 或瀏覽器 CORS 阻擋。只記錄請求類型、路徑、狀態與必要的 CORS 標頭，不記錄密碼、Cookie 值、授權標頭、查詢字串或回應本文。
 - **CORS 待確認**　GET study_sessions 200 的 Access-Control-Allow-Origin 為 https://weny214.github.io，沒有 Access-Control-Allow-Credentials。P3 是不同端點的 OPTIONS，仍回傳 *。需另確認來源限制與萬用字元必要性，這次只驗證正式來源實際可用。
-- **LINE 待確認**　studyhub_line_status RPC 200 僅代表網站可查綁定狀態。未發送 LINE 訊息或變更 webhook，缺少正式管道收到事件、驗簽、確認後只寫入一次及網站讀回的對應證據。
+- **LINE 狀態查詢**　P4 的 studyhub_line_status RPC 200 僅證明網站可查綁定狀態。正式 5A 端到端實測另見下方「LINE 交件邊界」。
 - 登入後 LocalStorage 1 項、SessionStorage 0 項，document.cookie 無可見內容。驗收腳本未讀取儲存值，不能判定 HttpOnly Cookie 或登出清理。測後關閉獨立視窗，未觸發全域登出。
+
+#### P5 正式站登入、登出與重整（2026-12-18）
+
+獨立 Windows Chrome 停用 HTTP/2 與 QUIC 開啟正式站。登入前 SDK 已載入，登入表單可見，帳號按鈕隱藏。LocalStorage、SessionStorage 未見名稱含 `auth-token` 的鍵，頁面未見可由 JavaScript 讀取的 Cookie，無法據此判定 HttpOnly Cookie。本人手動登入後，登入表單隱藏、帳號按鈕出現，LocalStorage 出現認證鍵。按登出後及整頁重整後，登入表單均可見、帳號按鈕隱藏，認證鍵均已消失。各階段 SessionStorage 均未見認證鍵，未記錄憑證值。未驗證伺服器端撤銷，也未重測 CORS，正式來源查詢與預檢結果見 P4、P3。
 
 ### 本機分層測試（前輪）
 
@@ -91,19 +95,19 @@ W11 AI 修改回顧（3548–3559）僅 README.md、.env.example、docs/final-au
 | 僅開發環境允許 localhost、無不必要萬用字元 | 缺項 | P3 兩端均回傳 *，無來源限縮證據。需說明託管 API 是否必要，不能宣稱已限制來源 |
 | CORS 實際跨來源操作 | 已實測通過 | P4 歷史查詢允許正式來源，未見瀏覽器阻擋。其他來源及 credentials 政策仍待確認 |
 | 驗證身分、敏感操作授權 | 已實測通過 | 僅本機 PGlite。001_courses.sql:21–26、002_todos.sql:52–63 比對 auth.uid() 與 user_id；task-planning-db.cjs:48–61 拒絕越權。正式 RLS 待測 |
-| LINE webhook 驗簽與 RPC 權限 | 已實作但待實測 | protocol.mjs:131–139 僅處理 POST 並驗 HMAC，011_line_course_import.sql:245–252 分開授權。伺服器 webhook 與瀏覽器 CORS 分開驗收 |
+| LINE webhook 拒絕無效簽章與 RPC 權限 | 已實作但待實測 | protocol.mjs:131–139 僅處理 POST 並驗 HMAC，011_line_course_import.sql:245–252 分開授權。伺服器 webhook 與瀏覽器 CORS 分開驗收 |
 | 公開頁無測試帳密、Debug 或管理員測試入口 | 已實測通過 | P2、index.html:70–82，測試替身位於 tests，未隨首頁載入 |
 | 公開資料不含真實個資 | 缺項 | README.md:3 列有學號，公開 repo 需本人確認繳交要求與揭露範圍，未擅自刪除。匿名頁未見帳號內容 |
 | 登入後 Console | 已實測通過 | P4 無新增 error，未全面審閱 Console 訊息內容，登入前另有一則待查 |
 | Network 正常 | 已實測通過 | P4 登入與核心操作成功。未檢視完整敏感內容或 LINE 跳轉 |
 | Cookie、LocalStorage、SessionStorage | 已實測通過 | P2 匿名新環境均空白 |
-| 登入後儲存、登出清理 | 已實作但待實測 | P4 已查項目數。services/local-storage.js:1–10 依帳號分鍵，登出清理仍待驗證 |
+| 登入後儲存、登出清理 | 已實測通過 | P5 登出及整頁重整後均回到登入頁，瀏覽器認證鍵已清除。其他裝置的 session 狀態與伺服器端撤銷仍待驗證 |
 | 完整公開 URL 操作 | 已實測通過 | P4 正式站 11/11，預設網路穩定性仍見 P1、P2 |
 
 ### LINE 交件邊界
 
 - **已實測通過**　[5A PR #15](https://github.com/weny214/webui-lab/pull/15) 已合併。依既有驗收紀錄，真實 LINE 使用隔離 Supabase，非本次重跑。
-- **已實作但待實測**　正式 webhook 缺少真實訊息、確認後僅寫一筆與網站讀回證據。Pages 部署成功不代表 Edge Function 已接通。
+- **已實測通過**　正式 LINE 5A webhook（2026-12-17，依本人實測回報）。LINE Verify Success，正式展示帳號完成綁定、預覽、確認匯入，網站重整後讀回一門課與兩組時段。未另驗證重送去重、無效簽章拒絕或 RPC 權限。
 - **已實作但待實測**　[5B PR #16](https://github.com/weny214/webui-lab/pull/16) 查詢時 open、未合併，分支 8cc5936。PR 報告隔離 011 → 012 與 LINE 替身通過，真實訊息待測。正式 5A 不包含 5B。
 
 ## W01–W10 回查
@@ -129,10 +133,10 @@ W11 AI 修改回顧（3548–3559）僅 README.md、.env.example、docs/final-au
 | W06 Google Cloud OAuth、W07 /api/root 清單、字典和卡片 | 教材練習 | 講義 2479–2600 的教務範例，不列作 Study Hub 已完成功能 |
 | W08 表單、前端驗證與 XSS 防護 | 已實測通過 | index.html:70–78、auth-courses-unit.cjs:38–44 將 HTML 當文字、features/dashboard.js:64–77 轉義、task-planning-db.cjs 拒絕非法關聯。只涵蓋測試案例 |
 | W08 姓名欄、逐欄訊息、FastAPI/Pydantic | 教材練習 | 講義 2775–2800。產品註冊只收 Email 和密碼 |
-| W09 Email 登入、登出及狀態更新 | 已實測通過 | P4 已驗證登入，登出僅測替身。features/auth.js:14–30、42–44、59–64；app.js:170–191 |
+| W09 Email 登入、登出及狀態更新 | 已實測通過 | P4、P5 已驗證正式登入，P5 已驗證正式登出。features/auth.js:14–30、42–44、59–64；app.js:170–191 |
 | W09 Google 按鈕、模擬 token、個資告知分析 | 教材練習 | 講義 2957–2967；正式隱私揭露待本人核對 |
 | W10 Session 過期、切換帳號及登出 | 已實測通過 | navigation-browser.cjs:166 起、auth-courses-unit.cjs:60–84，僅替身 |
-| W10 正式儲存與共用電腦登出 | 已實作但待實測 | P4 已查登入後項目數；登出後重開頁面並確認不再顯示私人內容 |
+| W10 正式儲存與共用電腦登出 | 部分通過 | P5 已驗證登出及重整。關閉瀏覽器後再開與私人內容逐項檢查仍待驗證 |
 | W10 三種儲存比較、FastAPI Cookie、跨子網域及 CSRF | 教材練習 | 講義 3267–3280，未將模擬 Cookie 作業當作正式認證證據 |
 
 ## 重跑方式和結果
@@ -160,4 +164,4 @@ W11 AI 修改回顧（3548–3559）僅 README.md、.env.example、docs/final-au
 1. 使用一般瀏覽器開啟正式站，確認 SDK 載入。只在登入頁輸入專用展示帳號資料。記下登入結果、Console 錯誤類型及 API 狀態碼，不保留密碼、授權標頭、完整 HAR 或 token。
 2. 用當次時間作唯一前綴，新增一門假課程，重新整理後讀回。新增該課程的假待辦，計畫日和截止日選不同日。查詢、改名並移動計畫日，核對舊日消失、兩個新日期顯示正確。最後只軟刪本次假待辦並重整確認。
 3. 確認沒有既有進行中計時才啟動自由計時。完成保存，記下秒數，整頁重整後核對歷史只有一筆。登入及登出前後只核對儲存類別與清理結果。
-4. 依編號記錄時間、預期、實際與去識別截圖。正式雙帳號隔離另需授權的第二展示帳號與測試資料。LINE 另需正式 webhook 既有驗收證據，不能用隔離結果補算。補寫 W05、W06 本人紀錄。
+4. 依編號記錄時間、預期、實際與去識別截圖。正式雙帳號隔離另需授權的第二展示帳號與測試資料。補寫 W05、W06 本人紀錄。
