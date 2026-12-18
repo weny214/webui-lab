@@ -461,6 +461,22 @@ node tests/daily-study-goal-upgrade-browser.cjs
 3. 將 `line-course-import` Edge Function 部署至隔離專案，沿用 `supabase/config.toml` 的 webhook 設定。在**獨立 LINE 管道**把 webhook 設為 `https://<test-project-ref>.supabase.co/functions/v1/line-course-import`，先按 Verify 再啟用 webhook。
 4. 加入測試官方帳號為好友，私聊傳送「綁定」。登入測試網站並繼續 LINE 綁定，回到網站重新讀取狀態。貼上本節上方的課程範例，先按取消確認網站沒有新增，再重新送出並確認，預期只新增一門課及兩組時段。再傳送相同課名，確認 Bot 要求明確選擇。解除綁定後點擊先前預覽並再傳送文字，預期 Bot 引導重新綁定，原預覽不會匯入。
 
+### 5B LINE 待辦與課程作業
+
+已綁定的帳號可在 LINE 私聊傳送 `待辦｜整理筆記`，或依下列格式建立指定科目的作業。計畫日與截止日各自選填，可單獨填寫，格式為 `YYYY-MM-DD`。任務名稱沿用網站的 1–200 字限制。
+
+```text
+作業｜資料結構｜完成第二章習題
+計畫日｜2026-12-15
+截止日｜2026-12-16
+```
+
+Bot 會先回傳預覽。同名有效課程須選擇一門，找不到目前帳號的有效課程時回覆錯誤。確認後寫入雲端待辦一次，取消則不寫入。更新網站後，任務顯示在待辦清單，行事曆依原有計畫日和截止日規則顯示。
+
+隔離專案已有 011 時，只套用 `012_line_task_import.sql`。它沿用 5A 的綁定、預覽與事件去重資料表，並延伸原 webhook RPC。空庫依序套用 001–012。沿用既有 LINE 替身環境變數，執行 `STUDYHUB_TEST_LINE_TASKS=1 node tests/line-course-import-browser.cjs`，一併驗證 5A 原課程流程和 5B 待辦、作業流程。
+
+若要重跑 011 → 012 升級驗收，使用尚未套用 012 的隔離庫，設定 `STUDYHUB_TEST_DB_CONTAINER` 後執行 `STUDYHUB_TEST_LINE_TASKS=1 STUDYHUB_TEST_UPGRADE_012=1 node tests/line-course-import-browser.cjs`。腳本會先建立綁定、課程、時段與待辦，只套用 012 並比對資料，再用原綁定驗證兩種匯入。瀏覽器驗收也涵蓋選定課程後被封存，以及解除再重新綁定時舊預覽失效。
+
 ## 7. AI 協作紀錄
 
 需求：保留原生 HTML/CSS/JS，加入 Email 登入與課程雲端管理；先實作可解釋的小範圍，再接其他模組。
